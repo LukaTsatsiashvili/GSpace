@@ -936,6 +936,32 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       { decision: 'APPROVED', comment: '' })).status, 409);
     assert.equal((await approvalWrite('/' + approval.id + '/cancel', managerCookies, {})).status, 409);
     assert.ok((await db.approvalEvent.count({ where: { requestId: approval.id } })) >= 4);
+    // A separate image-based type keeps existing immutable versions unchanged.
+    const imageTypeResponse=await approvalWrite('/types',both,{...approvalConfig,code:'DAMAGE_IMAGE_TEST',name:'Damage image test',fields:[{key:'photos',label:'Damage photos',type:'image',required:true}]});
+    assert.equal(imageTypeResponse.status,201);
+    const imageTypeId=(await imageTypeResponse.json() as {id:string}).id;
+    const imageRequest={...makeApproval,typeId:imageTypeId,values:{}};
+    assert.equal((await approvalWrite('/',managerCookies,imageRequest)).status,400);
+    const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5ZkAAAAASUVORK5CYII=';
+    const imagePayload={fieldKey:'photos',filename:'damage.png',mimeType:'image/png',base64:png};
+    assert.equal((await approvalWrite('/',managerCookies,{...imageRequest,images:[{...imagePayload,base64:'aGVsbG8='}]})).status,400);
+    const imageCreated=await approvalWrite('/',managerCookies,{...imageRequest,images:[imagePayload]});
+    assert.equal(imageCreated.status,201);
+    const imageCode=(await imageCreated.json() as {code:string}).code;
+    const imageRequestRow=await db.approvalRequest.findUniqueOrThrow({where:{code:imageCode},include:{images:true}});
+    const imageId=imageRequestRow.images[0].id;
+    const imageEndpoint=base+'/api/v1/approvals/'+imageRequestRow.id+'/images/'+imageId;
+    assert.equal((await fetch(imageEndpoint,{headers:{cookie:employeeCookies}})).status,401);
+    const imageRead=await fetch(imageEndpoint,{headers:{cookie:reviewerCookies}});
+    assert.equal(imageRead.status,200);assert.equal(imageRead.headers.get('content-type'),'image/png');
+    assert.deepEqual(Buffer.from(await imageRead.arrayBuffer()),Buffer.from(png,'base64'));
+    const imageDetail=await fetch(base+'/api/v1/approvals/'+imageRequestRow.id,{headers:{cookie:managerCookies}});
+    const imageDetailBody=await imageDetail.json() as {request:{images:{id:string;content?:unknown}[]}};
+    assert.equal(imageDetailBody.request.images[0].id,imageId);assert.equal(imageDetailBody.request.images[0].content,undefined);
+    assert.equal((await approvalWrite('/'+imageRequestRow.id+'/decision',reviewerCookies,{decision:'CHANGES_REQUESTED',comment:'Please add context'})).status,200);
+    assert.equal((await approvalWrite('/'+imageRequestRow.id+'/resubmit',managerCookies,{reason:'Updated evidence',values:{},images:[]})).status,400);
+    assert.equal((await approvalWrite('/'+imageRequestRow.id+'/resubmit',managerCookies,{reason:'Updated evidence',values:{},images:[{fieldKey:'photos',existingId:imageId}]})).status,200);
+    assert.equal(await db.approvalImage.count({where:{requestId:imageRequestRow.id,active:true}}),1);
     const updateApprovalConfig = await approvalWrite('/types/' + typeId, both,
       { ...approvalConfig, description: 'Updated without touching existing requests', beneficiaryRequired: false }, 'PUT');
     assert.equal(updateApprovalConfig.status, 200);

@@ -44,7 +44,7 @@ function Modal({ title, description, children, close, footer, wide = false }: {
   </div>;
 }
 function FieldRow({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="ap-form-field"><span>{label}</span>{children}</label>;
+  return <div className="ap-form-field"><span>{label}</span>{children}</div>;
 }
 type ImageDraft={key:string;fieldKey:string;filename:string;mimeType:string;byteSize:number;src:string;input:ApprovalImageInput};
 function existingImages(requestId:string,images:ApprovalImage[]):ImageDraft[]{return images.map(i=>({key:i.id,fieldKey:i.fieldKey,filename:i.filename,mimeType:i.mimeType,byteSize:i.byteSize,src:approvalImageUrl(requestId,i.id),input:{fieldKey:i.fieldKey,existingId:i.id}}));}
@@ -233,7 +233,7 @@ function TypeForm({ initial, lookups, close, saved }: {
             onChange={value => updateField(index, { type: value as ApprovalField['type'],
               options: value === 'select' || value === 'multi_select' ? (f.options ?? []) : undefined })}/></FieldRow>
         </div>
-        {['select','multi_select'].includes(f.type) && <OptionEditor options={f.options??[]} change={options=>updateField(index,{options})}/>}
+        {['select','multi_select'].includes(f.type) && <OptionEditor key={f.key} options={f.options??[]} change={options=>updateField(index,{options})}/>}
         <div className="ap-live-row-actions"><label className="ap-live-option"><Checkbox checked={f.required}
           onChange={e => updateField(index, { required: e.target.checked })}/>Required</label>
           <Button onClick={() => setData(old => ({ ...old, fields: old.fields.filter((_, i) => i !== index) }))}>Remove</Button></div>

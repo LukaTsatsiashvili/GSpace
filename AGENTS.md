@@ -24,3 +24,6 @@
 - Do not merge into `GSpace-production` before the user's explicit approval.
 - UI preview data and actions must not claim persistence or upload files until an authenticated API is implemented.
 - Every transient application notification (success, error, warning, info) must use the shared `useToast` API in `apps/web/src/components/toast.tsx`. Do not introduce new full-width or module-specific success banners. Keep field validation errors inline, and preserve explicit modal confirmations where necessary.
+
+- The Department Lead role is derived from active office department appointments; Employee is directory-only. Department Lead and Branch Manager share the standard operational permissions; all backend reads and writes must preserve department or branch scope. Only appointment-driven role changes may assign Department Lead; never demote independent higher roles.
+- Approval image fields use private, validated binary attachments. Keep image bytes out of list JSON and audit payloads; preserve the original request version, validate required fields server-side and authorize every image read. Selection options must be editable as independent ordered entries, not comma-separated text.

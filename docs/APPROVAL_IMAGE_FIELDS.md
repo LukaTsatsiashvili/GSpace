@@ -1,0 +1,5 @@
+# Approval image fields and selection option editing
+Image supports JPEG, PNG and WebP, 2 MiB per image, up to 4 per field and 8 / 6 MiB total active attachments per request. Required image fields require at least one image on submit and resubmit. Image bytes are saved in ApprovalImage; list/detail payloads return metadata. Image preview/download is authenticated and request-scoped. Resubmission keeps selected existing image IDs, accepts new files and marks removed attachments inactive; historical binary records are retained. No existing request or request type versions are rewritten.
+Select and Multi Select use individually editable, ordered options, with Add/Enter, remove, move up/down and case-insensitive uniqueness validation. Existing options remain compatible.
+New request remains disabled without an active request type. The persistent contextual explanation differs for configurators and requesters. No automatic workflow is created.
+Run migration deploy and generate on staging; do not reset. Test the UI and isolated API integration tests.

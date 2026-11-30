@@ -143,7 +143,7 @@ async function saveImages(tx:Prisma.TransactionClient,requestId:string,fields:Fi
  const previous=await tx.approvalImage.findMany({where:{requestId,active:true},select:{id:true,fieldKey:true,byteSize:true}});
  const input:ImageInput[]=submitted??previous.map(p=>({fieldKey:p.fieldKey,existingId:p.id}));
  const byField=new Map<string,number>();const keep=new Set<string>();let bytes=0;
- const inserts:{requestId:string;fieldKey:string;filename:string;mimeType:string;byteSize:number;content:Uint8Array}[]=[];
+ const inserts:Prisma.ApprovalImageCreateManyInput[]=[];
  for(const item of input){
   if(!fields.some(f=>f.key===item.fieldKey&&f.type==='image'))throw Error('INVALID_IMAGE');
   byField.set(item.fieldKey,(byField.get(item.fieldKey)??0)+1);

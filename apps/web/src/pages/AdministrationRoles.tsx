@@ -51,7 +51,7 @@ function Dialog({ title, description, close, children, footer }: {
 function Editor({ role, permissions, canManage, onClose, onSaved }: {
   role: RoleRecord | null; permissions: PermissionRecord[]; canManage: boolean; onClose: () => void; onSaved: () => void
 }) {
-  const readOnly = !canManage || !!role?.protected || role?.code === 'SYSTEM_ADMIN' || (role !== null && !role.active);
+  const readOnly = !canManage || !!role?.protected || ['SYSTEM_ADMIN','DEPARTMENT_LEAD'].includes(role?.code??'') || (role !== null && !role.active);
   const [name, setName] = useState(role?.name ?? '');
   const [code, setCode] = useState(role?.code ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
@@ -171,7 +171,7 @@ export default function AdministrationRoles() {
           </div>
           <p>{role.description}</p>
           <div className="am-role-bottom"><span>{role.userCount} user{role.userCount===1?'':'s'} · {role.permissions.length} permissions</span>
-            <Button onClick={()=>setEditor(role)}>{role.protected || !canManage ? 'View role' : 'Edit role'}</Button></div>
+            <Button onClick={()=>setEditor(role)}>{role.protected || role.code==='DEPARTMENT_LEAD' || !canManage ? 'View role' : 'Edit role'}</Button></div>
         </div>)}
       </div>}
     {!loading && !visible.length && <div className="am-empty">No roles match your search.</div>}
