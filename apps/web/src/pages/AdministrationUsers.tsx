@@ -94,7 +94,7 @@ function Form({ user, lookups, close, saved }: {
   const branches = lookups.branches;
   const departments = lookups.departments.filter(d => d.branchId === form.branchId);
   const isStore=branches.find(b=>b.id===form.branchId)?.kind==='STORE';
-  const roleOptions = lookups.roles.filter(r => (!r.protected || user?.role.id === r.id)&&(!isStore||['EMPLOYEE','BRANCH_MANAGER'].includes(r.key)));
+  const roleOptions = lookups.roles.filter(r => (!r.protected || user?.role.id === r.id)&&(r.key!=='DEPARTMENT_LEAD'||user?.role.id===r.id)&&(!isStore||['EMPLOYEE','BRANCH_MANAGER'].includes(r.key)));
   const assignableRoles = isSelf || isProtected ? lookups.roles.filter(r => r.id === user?.role.id) : roleOptions;
   const change = (key: keyof FormValues, value: string | boolean) => {
     setForm(old => ({ ...old, [key]: value, ...(key === 'branchId' ? { departmentId: '', ...(branches.find(b=>b.id===value)?.kind==='STORE'&&!lookups.roles.some(r=>r.id===old.roleId&&['EMPLOYEE','BRANCH_MANAGER'].includes(r.key))?{roleId:lookups.roles.find(r=>r.key==='EMPLOYEE')?.id??''}:{}) } : {}) }));

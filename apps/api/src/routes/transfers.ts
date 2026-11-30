@@ -9,7 +9,7 @@ const router = Router();
 const id = z.string().uuid();
 const central = (a: AuthPrincipal) => ['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(a.roleKey);
 const backOffice = (a:AuthPrincipal) => central(a)||a.roleKey==='ASSET_MANAGER';
-const manage = (a: AuthPrincipal) => a.permissions.includes('transfers.manage') && (a.roleKey!=='EMPLOYEE'||departmentManager(a));
+const manage = (a: AuthPrincipal) => a.permissions.includes('transfers.manage') && a.roleKey!=='EMPLOYEE';
 const scope = (a: AuthPrincipal): Prisma.BranchTransferWhereInput => central(a) || (a.roleKey==='ASSET_MANAGER' && manage(a)) ? {} : departmentManager(a)?{OR:[{sourceId:a.branchId,sourceDepartmentId:{in:a.leadDepartmentIds}},{destinationId:a.branchId,destinationDepartmentId:{in:a.leadDepartmentIds}}]}:{ OR: [{sourceId:a.branchId},{destinationId:a.branchId}] };
 const source = (a:AuthPrincipal,t:{sourceId:string;sourceDepartmentId?:string|null}) => manage(a) && (central(a)||a.branchId===t.sourceId&&departmentMatches(a,t.sourceDepartmentId));
 const receiver = (a:AuthPrincipal,t:{destinationId:string;recipientId:string;destinationDepartmentId?:string|null}) => manage(a) && (['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(a.roleKey)|| (a.branchId===t.destinationId && (departmentManager(a)?departmentMatches(a,t.destinationDepartmentId):(a.userId===t.recipientId||a.roleKey==='BRANCH_MANAGER'))));
@@ -41,12 +41,12 @@ router.get('/lookups',run(async(_req,res)=>{
  const [branches,assets,users,departments]=await Promise.all([
  db.branch.findMany({where:{active:true,kind:{not:'LEGACY'}},select:{id:true,name:true,code:true,kind:true,businessUnit:{select:{name:true}},brand:{select:{name:true}}}}),
  manage(a)?db.resource.findMany({where:{status:'AVAILABLE',branch:{active:true,kind:{not:'LEGACY'}},...(central(a)?{}:{branchId:a.branchId}),...resourceDepartmentScope(a)},select:{id:true,assetCode:true,name:true,branchId:true,departmentId:true}}):[],
- manage(a)?db.user.findMany({where:{active:true,branch:{active:true},role:{active:true},OR:[{role:{key:{not:'EMPLOYEE'},grants:{some:{permission:{key:'transfers.manage'}}}}},{role:{key:'EMPLOYEE'},ledDepartments:{some:{active:true}}}]},include:{branch:true,role:{include:{grants:{include:{permission:true}}}},ledDepartments:leadAccessInclude}}):[],
+ manage(a)?db.user.findMany({where:{active:true,branch:{active:true},role:{active:true},OR:[{role:{key:{not:'EMPLOYEE'},grants:{some:{permission:{key:'transfers.manage'}}}}}]},include:{branch:true,role:{include:{grants:{include:{permission:true}}}},ledDepartments:leadAccessInclude}}):[],
  db.department.findMany({where:{active:true,branch:{active:true,kind:'OFFICE'}},select:{id:true,name:true,branchId:true}})
  ]);
  const people=users.filter(u=>canLoginUser(u)&&effectivePermissions(u,u.role.grants.map(g=>g.permission.key)).includes('transfers.manage')).flatMap<{id:string;fullName:string;branchId:string;departmentId:string|null}>(u=>{
  const led=leadDepartments(u);
- return u.role.key==='EMPLOYEE'?led.map(departmentId=>({id:u.id,fullName:u.fullName,branchId:u.branchId,departmentId})):
+ return u.role.key==='DEPARTMENT_LEAD'?led.map(departmentId=>({id:u.id,fullName:u.fullName,branchId:u.branchId,departmentId})):
  [{id:u.id,fullName:u.fullName,branchId:u.branchId,departmentId:null}];
  });
  res.json({branches,assets,people,departments,departmentIds:departmentManager(a)?a.leadDepartmentIds:[],canManage:manage(a),canDirect:manage(a)&&backOffice(a),canExport:a.permissions.includes('reports.export'),ownBranchId:a.branchId,global:central(a)});
@@ -64,7 +64,7 @@ router.post('/',run(async(req,res)=>{
  check(recipient&&canLoginUser(recipient)&&effectivePermissions(recipient,recipient.role.grants.map(g=>g.permission.key)).includes('transfers.manage'),'Choose an authorized recipient in the destination',400);
  if(!recipient)throw new Conflict(400,'Recipient unavailable');
  if(recipient.branch.kind==='STORE')check(recipient.role.key==='BRANCH_MANAGER','Store recipient must be a Branch Manager',400);
- if(recipient.role.key==='EMPLOYEE')check(v.destinationDepartmentId&&leadDepartments(recipient).includes(v.destinationDepartmentId),'Choose the receiving department lead',400);
+ if(recipient.role.key==='DEPARTMENT_LEAD')check(v.destinationDepartmentId&&leadDepartments(recipient).includes(v.destinationDepartmentId),'Choose the receiving department lead',400);
  if(v.destinationDepartmentId)check(leadDepartments(recipient).includes(v.destinationDepartmentId)||['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(recipient.role.key),'Choose a recipient responsible for the destination department',400);
  const assets=await t.resource.findMany({where:{id:{in:v.resourceIds},branchId:v.sourceId,departmentId:v.sourceDepartmentId,status:'AVAILABLE'}});check(assets.length===v.resourceIds.length,'One or more resources unavailable');
  const counter=await t.branchTransferCounter.upsert({where:{name:'transfer'},create:{name:'transfer',nextNumber:2},update:{nextNumber:{increment:1}}});

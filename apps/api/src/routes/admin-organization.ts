@@ -1,4 +1,4 @@
-import { revokeLostLeadAccess } from '../security/organization-policy.js';
+import { syncDepartmentLeadRole } from '../security/organization-policy.js';
 import { Prisma } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -192,7 +192,7 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
         if (users || assets || departments) throw Error('BRANCH_IN_USE');
       }
       await tx.branch.update({ where: { id: before.id }, data: input.data });
-      if(input.data.kind!==undefined&&input.data.kind!==before.kind){const leads=await tx.department.findMany({where:{branchId:before.id,leadUserId:{not:null}},select:{leadUserId:true}});for(const lead of leads)await revokeLostLeadAccess(tx,lead.leadUserId);}
+      if(input.data.kind!==undefined&&input.data.kind!==before.kind){const leads=await tx.department.findMany({where:{branchId:before.id,leadUserId:{not:null}},select:{leadUserId:true}});for(const lead of leads)await syncDepartmentLeadRole(tx,lead.leadUserId,principal(res).userId);}
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_BRANCH_UPDATED', success: true, actorUserId: principal(res).userId,
         details: JSON.stringify({
@@ -226,12 +226,13 @@ router.post('/organization/departments', writePermission, run(async (req, res) =
       if (!await validLeader(tx, input.data.leadUserId, branch.id)) throw Error('INVALID_LEAD');
       if (await nameUsed(tx, 'department', input.data.name, branch.id)) throw Error('DEPARTMENT_EXISTS');
       const created = await tx.department.create({ data: input.data });
+      await syncDepartmentLeadRole(tx,created.leadUserId,principal(res).userId);
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_DEPARTMENT_CREATED', success: true, actorUserId: principal(res).userId,
         details: JSON.stringify({ id: created.id, after: input.data })
       } });
       return created;
-    });
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     res.status(201).json({ id: record.id });
   } catch (err) {
     if (knownError(res, err, {
@@ -258,7 +259,8 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
       if (!await validLeader(tx, input.data.leadUserId, branch.id)) throw Error('INVALID_LEAD');
       if (await nameUsed(tx, 'department', input.data.name, branch.id, before.id)) throw Error('DEPARTMENT_EXISTS');
       await tx.department.update({ where: { id: before.id }, data: input.data });
-      await revokeLostLeadAccess(tx,before.leadUserId);
+      await syncDepartmentLeadRole(tx,before.leadUserId,principal(res).userId);
+      if(input.data.leadUserId!==before.leadUserId)await syncDepartmentLeadRole(tx,input.data.leadUserId,principal(res).userId);
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_DEPARTMENT_UPDATED', success: true, actorUserId: principal(res).userId,
         details: JSON.stringify({
@@ -267,7 +269,7 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
           after: input.data
         })
       } });
-    });
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     res.json({ ok: true });
   } catch (err) {
     if (knownError(res, err, {

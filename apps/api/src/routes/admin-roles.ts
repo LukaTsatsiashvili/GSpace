@@ -111,7 +111,7 @@ router.patch('/roles/:roleId', asyncRoute(async (req, res) => {
         grants: { include: { permission: { select: { key: true } } } }
       } });
       if (!role) throw new Error('ROLE_NOT_FOUND');
-      if (role.protected || role.key === 'SYSTEM_ADMIN') throw new Error('PROTECTED_ROLE');
+      if (role.protected || ['SYSTEM_ADMIN','DEPARTMENT_LEAD'].includes(role.key)) throw new Error('PROTECTED_ROLE');
       if (!role.active) throw new Error('INACTIVE_ROLE');
       const oldPermissions = role.grants.map(g => g.permission.key).sort();
       await tx.role.update({ where: { id: role.id }, data: {

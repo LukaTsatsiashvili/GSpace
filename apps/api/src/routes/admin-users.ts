@@ -1,4 +1,4 @@
-import { canBelongToBranch,canLoginUser,leadDepartments,leadAccessInclude,revokeLostLeadAccess } from '../security/organization-policy.js';
+import { canBelongToBranch,canLoginUser,leadDepartments,leadAccessInclude,syncDepartmentLeadRole } from '../security/organization-policy.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { Prisma, type Role } from '@prisma/client';
 import { z } from 'zod';
@@ -125,7 +125,7 @@ router.post('/users', asyncRoute(async (req, res) => {
     failure(res, 403, 'FORBIDDEN', 'Cannot create users in another branch'); return;
   }
   const targetRole = await assignableRole(input.roleId, actor);
-  if (!targetRole || !await validOrganization(input.branchId, input.departmentId,targetRole.key)) {
+  if (!targetRole || targetRole.key==='DEPARTMENT_LEAD' || !await validOrganization(input.branchId, input.departmentId,targetRole.key)) {
     failure(res, 403, 'INVALID_MEMBERSHIP', 'Role, branch or department is unavailable'); return;
   }
   // Employee is a directory-only resource custodian; never issue login invitations.
@@ -172,7 +172,7 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
     failure(res, 403, 'FORBIDDEN', 'Cannot move users to another branch'); return;
   }
   const nextRole=await assignableRole(roleId,actor);
-  if (!nextRole || !await validOrganization(branchId, departmentId,nextRole.key)) {
+  if (!nextRole || (nextRole.key==='DEPARTMENT_LEAD' && target.role.key!=='DEPARTMENT_LEAD') || !await validOrganization(branchId, departmentId,nextRole.key)) {
     failure(res, 403, 'INVALID_MEMBERSHIP', 'Role, branch or department is unavailable'); return;
   }
   // A user cannot disable, demote, or move their own security identity.
@@ -202,7 +202,7 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
         }
       });
       // A deactivated or transferred employee must not retain organizational leadership.
-      if (branchId !== current.branchId || (current.active && input.active === false) || (current.role.key==='BRANCH_MANAGER' && nextRole.key!=='BRANCH_MANAGER')) {
+      if (branchId !== current.branchId || (current.active && input.active === false) || (current.role.key==='BRANCH_MANAGER' && nextRole.key!=='BRANCH_MANAGER') || (current.role.key==='DEPARTMENT_LEAD' && nextRole.key!=='DEPARTMENT_LEAD')) {
         const [managedBranches, ledDepartments] = await Promise.all([
           tx.branch.updateMany({ where: { managerId: current.id }, data: { managerId: null } }),
           tx.department.updateMany({ where: { leadUserId: current.id }, data: { leadUserId: null } })
@@ -218,7 +218,11 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
           } });
         }
       }
-      await revokeLostLeadAccess(tx,current.id);
+      await syncDepartmentLeadRole(tx,current.id,actor.userId);
+      if(current.role.key==='DEPARTMENT_LEAD'&&nextRole.key==='EMPLOYEE'){
+        await tx.accountInvitation.updateMany({where:{userId:current.id,usedAt:null},data:{usedAt:new Date()}});
+        await tx.userCredential.updateMany({where:{userId:current.id},data:{loginDisabled:true}});
+      }
       if (roleId !== current.roleId || branchId !== current.branchId ||
           input.active === false || (input.email && normalizeEmail(input.email) !== current.email)) {
         await tx.session.updateMany({ where: { userId: current.id, revokedAt: null }, data: { revokedAt: new Date() } });

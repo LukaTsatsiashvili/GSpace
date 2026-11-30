@@ -69,11 +69,11 @@ type Step = z.infer<typeof step>;
 type Actor = AuthPrincipal;
 const central = (actor: Actor) => ['SYSTEM_ADMIN', 'COMPANY_ADMIN'].includes(actor.roleKey);
 const canConfigure = (actor: Actor) => central(actor) && actor.permissions.includes('approvals.configure');
-const excludedReviewRoles = ['BRANCH_MANAGER', 'EMPLOYEE'];
+const excludedReviewRoles = ['BRANCH_MANAGER', 'EMPLOYEE','DEPARTMENT_LEAD'];
 const canReview = (actor: Actor) =>
   !excludedReviewRoles.includes(actor.roleKey) && actor.permissions.includes('approvals.review');
 const canRequest = (actor: Actor) =>
-  (actor.roleKey !== 'EMPLOYEE'||!!actor.leadDepartmentIds?.length) && actor.permissions.includes('approvals.request');
+  actor.roleKey !== 'EMPLOYEE' && actor.permissions.includes('approvals.request');
 const canUse = (actor: Actor) =>
   ['approvals.request', 'approvals.review', 'approvals.configure', 'audit.view'].some(p => actor.permissions.includes(p));
 const scoped = (actor: Actor, branchId: string) => canAccessBranch(actor.roleKey, actor.branchId, branchId);
@@ -160,7 +160,7 @@ async function validateBeneficiary(tx: Prisma.TransactionClient, id: string | nu
   branchId: string, required: boolean, actor:Actor) {
   if (!id) { if (required) throw Error('BENEFICIARY_REQUIRED'); return; }
   const employee = await tx.user.findUnique({ where: { id }, include: { role: true } });
-  if (!employee?.active || employee.role.key !== 'EMPLOYEE' || employee.branchId !== branchId || (actor.roleKey==='EMPLOYEE' && !actor.leadDepartmentIds?.includes(employee.departmentId??'')))
+  if (!employee?.active || !['EMPLOYEE','DEPARTMENT_LEAD'].includes(employee.role.key) || employee.branchId !== branchId || (actor.roleKey==='DEPARTMENT_LEAD' && !actor.leadDepartmentIds?.includes(employee.departmentId??'')))
     throw Error('INVALID_BENEFICIARY');
 }
 const include = {
@@ -235,8 +235,8 @@ router.get('/lookups', run(async (_req, res) => {
       select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }),
     db.role.findMany({ where: { active: true, key: { notIn: excludedReviewRoles },
       grants: { some: { permission: { key: 'approvals.review' } } } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-    db.user.findMany({ where: { active: true, role: { key: 'EMPLOYEE' },
-      ...(central(actor) ? {} : { branchId: actor.branchId }),...(actor.roleKey==='EMPLOYEE'?{departmentId:{in:actor.leadDepartmentIds??[]}}:{}) },
+    db.user.findMany({ where: { active: true, role: { key: {in:['EMPLOYEE','DEPARTMENT_LEAD']} },
+      ...(central(actor) ? {} : { branchId: actor.branchId }),...(actor.roleKey==='DEPARTMENT_LEAD'?{departmentId:{in:actor.leadDepartmentIds??[]}}:{}) },
       select: { id: true, fullName: true, branchId: true }, orderBy: { fullName: 'asc' } })
   ]);
   res.json({ branches, users, roles, employees, canConfigure: canConfigure(actor), canExport: actor.permissions.includes('reports.export') });

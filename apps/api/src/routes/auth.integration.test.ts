@@ -1036,7 +1036,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const loginLead=()=>fetch(base+'/api/v1/auth/login',{method:'POST',headers:{cookie:csrfCookie!,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({email:leadTestUser.email,password:leadTestPassword})});
     const leadLoginResponse=await loginLead();assert.equal(leadLoginResponse.status,200);
     const leadLoginBody=await leadLoginResponse.json() as {user:{role:{key:string;permissions:string[]};leadDepartmentIds:string[]}};
-    assert.equal(leadLoginBody.user.role.key,'EMPLOYEE');
+    assert.equal(leadLoginBody.user.role.key,'DEPARTMENT_LEAD');
     assert.deepEqual(leadLoginBody.user.role.permissions,['assets.view','assignments.manage','transfers.manage','inventory.manage','maintenance.manage','approvals.request']);
     assert.deepEqual(leadLoginBody.user.leadDepartmentIds,[leadTestDepartmentId]);
     const leadSession=leadLoginResponse.headers.get('set-cookie')?.split(';')[0];assert.ok(leadSession);
@@ -1090,6 +1090,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await fetch(base+'/api/v1/auth/me',{headers:{cookie:leadCookies}})).status,401);
     assert.equal((await loginLead()).status,401);
     assert.equal((await db.userCredential.findUniqueOrThrow({where:{userId:leadTestUser.id}})).loginDisabled,true);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:leadTestUser.id},include:{role:true}})).role.key,'EMPLOYEE');
     assert.equal(await db.session.count({where:{userId:leadTestUser.id,revokedAt:null}}),0);
 
     const logout = await fetch(base + '/api/v1/auth/logout', {
