@@ -69,10 +69,10 @@ router.post('/stock/:id/minimum',run(async(req,res)=>{
 }));
 router.post('/stock/:id/movements',run(async(req,res)=>{
  const a=principal(res);const stockId=id.parse(req.params.id);
- const v=z.object({action:z.enum(['RECEIVE','ISSUE','CORRECT']),quantity:qty,reason,recipientId:id.nullable().default(null)}).strict().parse(req.body);
+ const v=z.object({action:z.enum(['RECEIVE','ISSUE','CORRECT']),quantity:qty,expectedOnHand:qty,reason,recipientId:id.nullable().default(null)}).strict().parse(req.body);
  check(v.action==='CORRECT'||v.quantity>0,'Enter a positive quantity',400);check(v.action==='ISSUE'?!!v.recipientId:!v.recipientId,'Recipient is required only for issues',400);
  const result=await tx(async t=>{
- const s=await load(t,a,stockId);const before=s.onHand;
+ const s=await load(t,a,stockId);const before=s.onHand;check(before===v.expectedOnHand,'Stock changed since review; reload and retry');
  const after=v.action==='CORRECT'?v.quantity:v.action==='ISSUE'?before-v.quantity:before+v.quantity;
  check(after>=0&&after<=1000000000,'Insufficient stock or quantity limit exceeded');check(after!==before,'No change in stock',400);
  const recipient=v.recipientId?await t.user.findFirst({where:{id:v.recipientId,active:true,branchId:s.location.branchId,...(s.location.departmentId?{departmentId:s.location.departmentId}:{})},select:{id:true,fullName:true}}):null;
@@ -82,7 +82,7 @@ router.post('/stock/:id/movements',run(async(req,res)=>{
  await audit(t,a,v.action,{stockId:s.id,movementId:movement.id,before,after,recipientId:recipient?.id??null,reason:v.reason});return {onHand:after};});
  res.status(201).json(result);
 }));
-function cell(v:unknown){let s=String(v??'');if(/^[\s]*[=+\-@\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
+function cell(v:unknown){let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=+\-@\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
 router.post('/export',run(async(req,res)=>{
  const a=principal(res);check(a.permissions.includes('reports.export'),'Export permission required',403);
  const v=z.object({type:z.enum(['stock','history']),ids:z.array(id).min(1).max(1000)}).strict().parse(req.body);check(new Set(v.ids).size===v.ids.length,'Duplicate IDs',400);

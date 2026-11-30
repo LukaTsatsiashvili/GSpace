@@ -188,13 +188,15 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       await validateClassification(tx,{...before,...input.data},before.id);
       if (!await validLeader(tx, input.data.managerId, before.id)) throw Error('INVALID_MANAGER');
       if (!input.data.active) {
-        const [users, assets, departments] = await Promise.all([
+        const [users, assets, departments, stock] = await Promise.all([
           tx.user.count({ where: { branchId: before.id, active: true } }),
           tx.resource.count({ where: { branchId: before.id } }),
-          tx.department.count({ where: { branchId: before.id, active: true } })
+          tx.department.count({ where: { branchId: before.id, active: true } }),
+          tx.inventoryStock.count({where:{location:{branchId:before.id},onHand:{gt:0}}})
         ]);
-        if (users || assets || departments) throw Error('BRANCH_IN_USE');
+        if (users || assets || departments || stock) throw Error('BRANCH_IN_USE');
       }
+      if(before.kind==='OFFICE'&&input.data.kind!==undefined&&input.data.kind!=='OFFICE'&&await tx.inventoryLocation.count({where:{branchId:before.id,departmentId:{not:null}}}))throw Error('BRANCH_IN_USE');
       await tx.branch.update({ where: { id: before.id }, data: input.data });
       if(input.data.kind!==undefined&&input.data.kind!==before.kind){const leads=await tx.department.findMany({where:{branchId:before.id,leadUserId:{not:null}},select:{leadUserId:true}});for(const lead of leads)await syncDepartmentLeadRole(tx,lead.leadUserId,principal(res).userId);}
       await tx.securityAuditEvent.create({ data: {
@@ -214,7 +216,7 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       STORE_ROLE_CONFLICT:[409,'Move or change active non-manager login roles before classifying as a store'],
       BRANCH_EXISTS: [409, 'A branch with this name already exists'],
       INVALID_MANAGER: [400, 'Manager must be an active employee of the same branch'],
-      BRANCH_IN_USE: [409, 'Move or deactivate active users, departments and resources before disabling this branch']
+      BRANCH_IN_USE: [409, 'Reconcile users, departments, resources and inventory before disabling or reclassifying this branch']
     }, 'Duplicate branch name')) return;
     throw err;
   }
@@ -253,12 +255,13 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
   try {
     await db.$transaction(async tx => {
       const before = await tx.department.findUnique({
-        where: { id: key.data }, include: { _count: { select: { users: true, resources: true, outgoingTransfers: true, incomingTransfers: true } } }
+        where: { id: key.data }, include: { _count: { select: { users: true, resources: true, outgoingTransfers: true, incomingTransfers: true, inventoryLocations: true } } }
       });
       if (!before) throw Error('DEPARTMENT_NOT_FOUND');
       const branch = await tx.branch.findUnique({ where: { id: input.data.branchId } });
       if (!branch || input.data.active && !branch.active) throw Error('BRANCH_UNAVAILABLE');
-      if (before.branchId !== branch.id && (before._count.users||before._count.resources||before._count.outgoingTransfers||before._count.incomingTransfers)) throw Error('DEPARTMENT_IN_USE');
+      if (before.branchId !== branch.id && (before._count.users||before._count.resources||before._count.outgoingTransfers||before._count.incomingTransfers||before._count.inventoryLocations)) throw Error('DEPARTMENT_IN_USE');
+      if(!input.data.active&&await tx.inventoryStock.count({where:{location:{departmentId:before.id},onHand:{gt:0}}}))throw Error('DEPARTMENT_IN_USE');
       if (!await validDepartmentLead(tx, input.data.leadUserId, branch.id, before.id)) throw Error('INVALID_LEAD');
       if (await nameUsed(tx, 'department', input.data.name, branch.id, before.id)) throw Error('DEPARTMENT_EXISTS');
       await tx.department.update({ where: { id: before.id }, data: input.data });
@@ -278,7 +281,7 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
     if (knownError(res, err, {
       DEPARTMENT_NOT_FOUND: [404, 'Department not found'],
       BRANCH_UNAVAILABLE: [400, 'Active departments require an active branch'],
-      DEPARTMENT_IN_USE: [409, 'Move department members and reconcile resources and transfer history before changing its branch'],
+      DEPARTMENT_IN_USE: [409, 'Reconcile department members, resources, transfer history and inventory before changing its branch or disabling it'],
       INVALID_LEAD: [400, 'The lead must be an active employee of this department and its primary branch'],
       DEPARTMENT_EXISTS: [409, 'A department with this name already exists in this branch']
     }, 'Duplicate department name')) return;

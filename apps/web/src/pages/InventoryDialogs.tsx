@@ -15,7 +15,7 @@ function Field({title,children}:{title:string;children:ReactNode}){return <label
 function Availability({item}:{item:InventoryItem}){return <span className={'iv-availability '+(isLowStock(item)?'low':'ok')}><i/>{item.onHand===0?'Out of stock':isLowStock(item)?'Low stock':'In stock'}</span>;}
 type Choice={id:string;label:string};
 function Picker({title,value,choices,change,placeholder='Select...'}:{title:string;value:string;choices:Choice[];change:(v:string)=>void;placeholder?:string}){
- const label=(c:Choice)=>c.label+' ['+c.id.slice(0,8)+']';
+ const label=(c:Choice)=>choices.filter(x=>x.label===c.label).length>1||c.label===placeholder?c.label+' ['+c.id+']':c.label;
  return <Select label={title} value={choices.find(c=>c.id===value)?label(choices.find(c=>c.id===value)!):placeholder} options={[placeholder,...choices.map(label)]} onChange={v=>change(choices.find(c=>label(c)===v)?.id??'')}/>;
 }
 export function StorageLocationDrawer({location,items,close}:{location:StorageLocation;items:InventoryItem[];close:()=>void}){
@@ -70,7 +70,7 @@ export function InventoryActionDialog({mode,data,initial,close,saved}:{mode:Dial
   try{if(mode==='location')await inventoryApi.location({branchId,departmentId:departmentId||null,name,notes});
    else if(mode==='stock')await inventoryApi.stock({locationId,name,category,unit,minimum:n});
    else if(mode==='minimum')await inventoryApi.minimum(stockId,n);
-   else await inventoryApi.movement(stockId,{action:mode as MovementAction,quantity:n,reason:notes,recipientId:mode==='ISSUE'?recipient:null});
+   else await inventoryApi.movement(stockId,{action:mode as MovementAction,quantity:n,expectedOnHand:item!.onHand,reason:notes,recipientId:mode==='ISSUE'?recipient:null});
   }catch(e){setBusy(false);setReview(false);setError(e instanceof Error?e.message:'Inventory action failed');return;}
   toast.success('Inventory updated');close();await saved();
  }
