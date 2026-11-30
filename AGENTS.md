@@ -27,3 +27,5 @@
 
 - The Department Lead role is derived from active office department appointments; Employee is directory-only. Department Lead and Branch Manager share the standard operational permissions; all backend reads and writes must preserve department or branch scope. Only appointment-driven role changes may assign Department Lead; never demote independent higher roles.
 - Approval image fields use private, validated binary attachments. Keep image bytes out of list JSON and audit payloads; preserve the original request version, validate required fields server-side and authorize every image read. Selection options must be editable as independent ordered entries, not comma-separated text.
+
+- Department Lead candidates must be active members of the exact existing department and its primary branch; enforce the same membership rule in UI and API. Create departments without a lead. Clear old department appointments when users move to another department and synchronize the role, without changing branch manager appointments.

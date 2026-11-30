@@ -716,10 +716,14 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(setManager.status, 200);
     const assignLead = await orgWrite('/departments', 'POST', {
       name: 'Employee Leadership Test', branchId: headOfficeRecord.id,
-      leadUserId: employee.id, active: true
+      leadUserId: null, active: true
     });
     assert.equal(assignLead.status, 201);
     const leadDepartmentId = (await assignLead.json() as { id: string }).id;
+    await db.user.update({where:{id:employee.id},data:{departmentId:leadDepartmentId}});
+    assert.equal((await orgWrite('/departments/'+leadDepartmentId,'PATCH',{
+      name:'Employee Leadership Test',branchId:headOfficeRecord.id,leadUserId:employee.id,active:true
+    })).status,200);
     const reactivateBranch = await orgWrite('/branches/' + branchId, 'PATCH', {
       name: 'Test Organization Branch', city: 'Tbilisi', managerId: null, active: true
     });
@@ -1043,14 +1047,29 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await db.branchTransfer.findUniqueOrThrow({where:{id:branchTransferId}})).status,'Completed');
     assert.equal((await transferWrite('/export',both,{ids:[branchTransferId]})).status,200);
 
-    // Department Lead is an appointment, not an additional persisted role.
+    // Department Lead is an appointment-managed persisted role; candidates must belong to the department.
     const leadTestRole=await db.role.findUniqueOrThrow({where:{key:'EMPLOYEE'}});
     const leadTestPassword='Head office lead test 2026';
     const leadTestUser=await db.user.create({data:{email:'department-lead-integration@example.test',fullName:'Department Lead Integration',roleId:leadTestRole.id,branchId:headOfficeRecord.id}});
-    const leadTestDepartmentResponse=await orgWrite('/departments','POST',{name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:leadTestUser.id,active:true});
+    const leadConfig={name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:leadTestUser.id,active:true};
+    assert.equal((await orgWrite('/departments','POST',leadConfig)).status,400);
+    const leadTestDepartmentResponse=await orgWrite('/departments','POST',{...leadConfig,leadUserId:null});
     assert.equal(leadTestDepartmentResponse.status,201);
     const leadTestDepartmentId=(await leadTestDepartmentResponse.json() as {id:string}).id;
-    await db.user.update({where:{id:leadTestUser.id},data:{departmentId:leadTestDepartmentId}});
+    const leadPath='/departments/'+leadTestDepartmentId;
+    assert.equal((await orgWrite(leadPath,'PATCH',leadConfig)).status,400);
+    const otherDepartment=await db.department.create({data:{name:'Other lead candidate department',branchId:headOfficeRecord.id}});
+    await db.user.update({where:{id:leadTestUser.id},data:{departmentId:otherDepartment.id}});
+    assert.equal((await orgWrite(leadPath,'PATCH',leadConfig)).status,400);
+    await db.user.update({where:{id:leadTestUser.id},data:{departmentId:leadTestDepartmentId,active:false}});
+    assert.equal((await orgWrite(leadPath,'PATCH',leadConfig)).status,400);
+    await db.user.update({where:{id:leadTestUser.id},data:{active:true}});
+    assert.equal((await orgWrite(leadPath,'PATCH',leadConfig)).status,200);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:leadTestUser.id},include:{role:true}})).role.key,'DEPARTMENT_LEAD');
+    const leadOrg=await fetch(base+'/api/v1/admin/organization',{headers:{cookie:both}});
+    assert.equal(leadOrg.status,200);
+    const leadOrgData=await leadOrg.json() as {users:{id:string;departmentId:string|null}[]};
+    assert.equal(leadOrgData.users.find(u=>u.id===leadTestUser.id)?.departmentId,leadTestDepartmentId);
     const ownDeptEmployee=await db.user.create({data:{email:'lead-own-dept-employee@example.test',fullName:'Own Department Employee',roleId:leadTestRole.id,branchId:headOfficeRecord.id,departmentId:leadTestDepartmentId}});
     const leadOtherEmployee=await db.user.create({data:{email:'lead-other-dept-employee@example.test',fullName:'Other Department Employee',roleId:leadTestRole.id,branchId:headOfficeRecord.id}});
     const activationResponse=await fetch(base+'/api/v1/admin/users/'+leadTestUser.id+'/reset-password',{method:'POST',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({reason:'Activate appointed department lead'})});
@@ -1118,6 +1137,12 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await db.userCredential.findUniqueOrThrow({where:{userId:leadTestUser.id}})).loginDisabled,true);
     assert.equal((await db.user.findUniqueOrThrow({where:{id:leadTestUser.id},include:{role:true}})).role.key,'EMPLOYEE');
     assert.equal(await db.session.count({where:{userId:leadTestUser.id,revokedAt:null}}),0);
+    // Moving to a different department in the same branch also clears the old appointment.
+    assert.equal((await orgWrite(leadPath,'PATCH',leadConfig)).status,200);
+    const moveLead=await fetch(base+'/api/v1/admin/users/'+leadTestUser.id,{method:'PATCH',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({departmentId:otherDepartment.id})});
+    assert.equal(moveLead.status,200);
+    assert.equal((await db.department.findUniqueOrThrow({where:{id:leadTestDepartmentId}})).leadUserId,null);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:leadTestUser.id},include:{role:true}})).role.key,'EMPLOYEE');
 
     const logout = await fetch(base + '/api/v1/auth/logout', {
       method: 'POST', headers: { cookie: both, 'content-type': 'application/json', 'x-csrf-token': csrf.csrfToken }, body: '{}'

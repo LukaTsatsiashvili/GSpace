@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthGate';
 import { useToast } from '../components/toast';
 
 type Person = { id: string; name: string };
-type Employee = Person & { email: string; branchId: string; roleKey:string };
+type Employee = Person & { email: string; branchId: string; departmentId: string | null; roleKey:string };
 type Group={id:string;name:string;active:boolean};
 const kinds=['LEGACY','OFFICE','STORE','WAREHOUSE','OTHER'];
 type Branch = {
@@ -96,7 +96,8 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
   const branchOptions = organization.branches.filter(b => b.active || b.id === department?.branchId);
   const chosenBranch = organization.branches.find(b => b.id === branchId);
   const employees = organization.users.filter(u =>
-    u.branchId === (kind === 'branches' ? branch?.id : branchId) && (kind!=='branches'||branchKind!=='STORE'||u.roleKey==='BRANCH_MANAGER'));
+    u.branchId === (kind === 'branches' ? branch?.id : branchId) &&
+    (kind === 'departments' ? !!department && u.departmentId === department.id : branchKind !== 'STORE' || u.roleKey === 'BRANCH_MANAGER'));
   const leaderOption = (person: Employee) => person.name + ' (' + person.email + ')';
   const choices = ['Unassigned', ...employees.map(leaderOption)];
   const chosenLeader = employees.find(u => u.id === leaderId);
@@ -114,6 +115,9 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
     if (kind === 'departments' && (!chosenBranch || active && !chosenBranch.active)) {
       setError('Please select an active branch.'); return;
     }
+    if (kind === 'departments' && leaderId && !chosenLeader) {
+      setError('Select an active member of this department or choose Unassigned.'); return;
+    }
     if(kind==='branches'&&branchKind!=='LEGACY'&&(!unitId||branchKind==='STORE'&&!brandId)){setError('Choose a business unit and a brand for stores.');return;}
     setError(''); setReview(true);
   }
@@ -127,7 +131,7 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
         if (branch) await api('/branches/' + branch.id, { method: 'PATCH', body: data });
         else await api('/branches', { method: 'POST', body: { ...data, code } });
       } else {
-        const data = { name: name.trim(), branchId, leadUserId: leaderId || null, active };
+        const data = { name: name.trim(), branchId, leadUserId: department ? leaderId || null : null, active };
         if (department) await api('/departments/' + department.id, { method: 'PATCH', body: data });
         else await api('/departments', { method: 'POST', body: data });
       }
@@ -182,9 +186,13 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
       </> : <>
         <Field label="Primary branch *"><Select label="Primary branch" value={chosenBranch?.name ?? ''}
           options={branchOptions.map(b => b.name)} onChange={changeBranch}/></Field>
-        <Field label="Department lead"><Select label="Department lead"
-          value={chosenLeader ? leaderOption(chosenLeader) : 'Unassigned'} options={choices}
-          onChange={value => setLeaderId(employees.find(u => leaderOption(u) === value)?.id ?? '')}/></Field>
+        <Field label="Department lead">{department ? <>
+          <Select label="Department lead"
+            value={chosenLeader ? leaderOption(chosenLeader) : leaderId ? 'Current lead is not eligible' : 'Unassigned'} options={choices}
+            onChange={value => {setLeaderId(employees.find(u => leaderOption(u) === value)?.id ?? '');setError('');}}/>
+          {!employees.length && <small className="am-muted">No eligible employees in this department.</small>}
+          {leaderId && !chosenLeader && <small className="am-muted">The current lead ({department.lead?.name ?? 'Unknown'}) is not an active member of this department. Select an eligible member or Unassigned.</small>}
+        </> : <><Input readOnly value="Assign after creating the department"/><small className="am-muted">Add employees to this department first.</small></>}</Field>
       </>}
       <Field label="Status"><Select label="Status" value={active ? 'Active' : 'Inactive'}
         options={['Active', 'Inactive']} onChange={value => setActive(value === 'Active')}/></Field>

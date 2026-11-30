@@ -218,6 +218,17 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
           } });
         }
       }
+      if (departmentId !== current.departmentId && branchId === current.branchId) {
+        const cleared = await tx.department.updateMany({
+          where: { leadUserId: current.id, ...(departmentId ? { id: { not: departmentId } } : {}) },
+          data: { leadUserId: null }
+        });
+        if (cleared.count) await tx.securityAuditEvent.create({ data: {
+          action: 'ADMIN_ORGANIZATION_LEADERSHIP_CLEARED', success: true,
+          actorUserId: actor.userId, targetUserId: current.id,
+          details: JSON.stringify({ reason: 'DEPARTMENT_CHANGED', departments: cleared.count, branches: 0 })
+        } });
+      }
       await syncDepartmentLeadRole(tx,current.id,actor.userId);
       if(current.role.key==='DEPARTMENT_LEAD'&&nextRole.key==='EMPLOYEE'){
         await tx.accountInvitation.updateMany({where:{userId:current.id,usedAt:null},data:{usedAt:new Date()}});

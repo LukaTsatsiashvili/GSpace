@@ -7,3 +7,5 @@ The dedicated DEPARTMENT_LEAD role is added by migration. Department Lead is the
 - Run typecheck, build and the isolated CI integration suite. Do not run CI fixtures on populated staging DB. Manually test employee activation, login, scope, removal, store manager login and all Administration tabs including opening/closing dialogs and scrolling to the bottom.
 
 Overview is restricted to System Administrator and Company Administrator; department leads open Resources by default. See DEPARTMENT_MANAGER_SCOPE.md for current grants.
+
+Department lead selection is limited to active users whose departmentId matches the existing department and whose branchId matches its primary branch. Create departments unassigned, add members, then appoint the lead. A same-branch department move clears old department appointments, without clearing branch-manager appointments; role synchronization remains transactional. Existing mismatched appointments are not bulk rewritten: the editor requires an eligible replacement or Unassigned when saving.

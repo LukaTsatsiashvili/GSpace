@@ -57,6 +57,10 @@ async function validLeader(tx: Prisma.TransactionClient, userId: string | null, 
   const user = await tx.user.findUnique({ where: { id: userId }, select: { branchId: true, active: true } });
   return !!user?.active && user.branchId === branchId;
 }
+async function validDepartmentLead(tx: Prisma.TransactionClient, userId: string | null, branchId: string, departmentId: string) {
+  if (!userId) return true;
+  return !!await tx.user.findFirst({ where: { id: userId, active: true, branchId, departmentId }, select: { id: true } });
+}
 async function nameUsed(tx: Prisma.TransactionClient, kind: 'branch' | 'department',
   value: string, branchId?: string, except?: string) {
   if (kind === 'branch') return !!await tx.branch.findFirst({
@@ -95,7 +99,7 @@ router.get('/organization', run(async (_req, res) => {
     }),
     db.user.findMany({
       where: global ? { active: true } : { active: true, branchId: actor.branchId },
-      select: { id: true, fullName: true, email: true, branchId: true,role:{select:{key:true}} },
+      select: { id: true, fullName: true, email: true, branchId: true,departmentId:true,role:{select:{key:true}} },
       orderBy: { fullName: 'asc' }
     })
   ]);
@@ -104,7 +108,7 @@ router.get('/organization', run(async (_req, res) => {
     branches: branches.map(serializeBranch),
     departments: departments.map(serializeDepartment),
     users: users.map(user => ({
-      id: user.id, name: user.fullName, email: user.email, branchId: user.branchId,roleKey:user.role.key
+      id: user.id, name: user.fullName, email: user.email, branchId: user.branchId,departmentId:user.departmentId,roleKey:user.role.key
     }))
   });
 }));
@@ -223,10 +227,9 @@ router.post('/organization/departments', writePermission, run(async (req, res) =
     const record = await db.$transaction(async tx => {
       const branch = await tx.branch.findUnique({ where: { id: input.data.branchId } });
       if (!branch?.active) throw Error('BRANCH_UNAVAILABLE');
-      if (!await validLeader(tx, input.data.leadUserId, branch.id)) throw Error('INVALID_LEAD');
+      if (input.data.leadUserId) throw Error('LEAD_DEPARTMENT_NOT_CREATED');
       if (await nameUsed(tx, 'department', input.data.name, branch.id)) throw Error('DEPARTMENT_EXISTS');
       const created = await tx.department.create({ data: input.data });
-      await syncDepartmentLeadRole(tx,created.leadUserId,principal(res).userId);
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_DEPARTMENT_CREATED', success: true, actorUserId: principal(res).userId,
         details: JSON.stringify({ id: created.id, after: input.data })
@@ -237,7 +240,7 @@ router.post('/organization/departments', writePermission, run(async (req, res) =
   } catch (err) {
     if (knownError(res, err, {
       BRANCH_UNAVAILABLE: [400, 'Choose an active branch'],
-      INVALID_LEAD: [400, 'The lead must be an active employee of the selected branch'],
+      LEAD_DEPARTMENT_NOT_CREATED: [400, 'Create the department and add its employees before assigning a department lead'],
       DEPARTMENT_EXISTS: [409, 'A department with this name already exists in this branch']
     }, 'Duplicate department name')) return;
     throw err;
@@ -256,7 +259,7 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
       const branch = await tx.branch.findUnique({ where: { id: input.data.branchId } });
       if (!branch || input.data.active && !branch.active) throw Error('BRANCH_UNAVAILABLE');
       if (before.branchId !== branch.id && (before._count.users||before._count.resources||before._count.outgoingTransfers||before._count.incomingTransfers)) throw Error('DEPARTMENT_IN_USE');
-      if (!await validLeader(tx, input.data.leadUserId, branch.id)) throw Error('INVALID_LEAD');
+      if (!await validDepartmentLead(tx, input.data.leadUserId, branch.id, before.id)) throw Error('INVALID_LEAD');
       if (await nameUsed(tx, 'department', input.data.name, branch.id, before.id)) throw Error('DEPARTMENT_EXISTS');
       await tx.department.update({ where: { id: before.id }, data: input.data });
       await syncDepartmentLeadRole(tx,before.leadUserId,principal(res).userId);
@@ -276,7 +279,7 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
       DEPARTMENT_NOT_FOUND: [404, 'Department not found'],
       BRANCH_UNAVAILABLE: [400, 'Active departments require an active branch'],
       DEPARTMENT_IN_USE: [409, 'Move department members and reconcile resources and transfer history before changing its branch'],
-      INVALID_LEAD: [400, 'The lead must be an active employee of the selected branch'],
+      INVALID_LEAD: [400, 'The lead must be an active employee of this department and its primary branch'],
       DEPARTMENT_EXISTS: [409, 'A department with this name already exists in this branch']
     }, 'Duplicate department name')) return;
     throw err;
