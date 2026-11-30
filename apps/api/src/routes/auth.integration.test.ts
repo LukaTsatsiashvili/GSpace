@@ -1145,10 +1145,11 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const otherLocationId=(await otherLocationResponse.json() as {id:string}).id;
     const stockBody={locationId:ownLocationId,name:'Receipt paper',category:'POS supplies',unit:'rolls',minimum:20};
     assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,locationId:otherLocationId})).status,404);
+    assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,unit:'5 ცალი'})).status,400);
     const inventoryStockResponse=await inventoryWrite('/stock',leadCookies,stockBody);assert.equal(inventoryStockResponse.status,201);
     const inventoryStockId=(await inventoryStockResponse.json() as {id:string}).id;
     const stockPath='/stock/'+inventoryStockId;
-    const mov=(action:string,quantity:number,expectedOnHand:number,recipientId:string|null=null)=>({action,quantity,expectedOnHand,recipientId,reason:'Integration stock operation'});
+    const mov=(action:string,quantity:number,expectedOnHand:number,recipientId:string|null=null,expectedUnit='rolls')=>({action,quantity,expectedOnHand,expectedUnit,recipientId,reason:'Integration stock operation'});
     assert.equal((await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}})).onHand,0);
     assert.equal((await inventoryWrite(stockPath+'/movements',destinationCookies,mov('RECEIVE',10,0))).status,404);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('RECEIVE',0,0))).status,400);
@@ -1158,7 +1159,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('CORRECT',65,100))).status,409);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('CORRECT',65,70))).status,201);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('ISSUE',66,65,ownDeptEmployee.id))).status,409);
-    assert.equal((await inventoryWrite(stockPath+'/minimum',leadCookies,{minimum:70})).status,200);
+    assert.equal((await inventoryWrite(stockPath+'/minimum',leadCookies,{minimum:70,expectedUnit:'rolls'})).status,200);
     const ledger=await db.inventoryMovement.findMany({where:{stockId:inventoryStockId}});
     assert.deepEqual(ledger.map(m=>m.quantity).sort((x,y)=>x-y),[-30,-5,100]);
     const inventoryList=await fetch(base+'/api/v1/inventory',{headers:{cookie:leadCookies}});assert.equal(inventoryList.status,200);
@@ -1173,6 +1174,22 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(await db.inventoryMovement.count({where:{stockId:inventoryStockId}}),4);
     assert.equal(await db.securityAuditEvent.count({where:{actorUserId:leadTestUser.id,action:{in:['INVENTORY_RECEIVE','INVENTORY_ISSUE','INVENTORY_CORRECT']}}}),4);
 
+    // A unit correction changes metadata only; old ledger units remain immutable.
+    const unitBody={unit:'roll',expectedUnit:'rolls',reason:'Correct the unit label'};
+    assert.equal((await inventoryWrite(stockPath+'/unit',destinationCookies,unitBody)).status,404);
+    assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,unit:'5 roll'})).status,400);
+    assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,reason:''})).status,400);
+    assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,unitBody)).status,200);
+    const correctedStock=await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}});
+    assert.deepEqual([correctedStock.unit,correctedStock.onHand,correctedStock.minimum],['roll',25,70]);
+    assert.equal(await db.inventoryMovement.count({where:{stockId:inventoryStockId,unit:'rolls'}}),4);
+    assert.equal(await db.securityAuditEvent.count({where:{actorUserId:leadTestUser.id,action:'INVENTORY_UNIT_CORRECTED'}}),1);
+    assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('RECEIVE',1,25))).status,409);
+    assert.equal((await inventoryWrite(stockPath+'/minimum',leadCookies,{minimum:71,expectedUnit:'rolls'})).status,409);
+    assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('RECEIVE',1,25,null,'roll'))).status,201);
+    assert.equal(await db.inventoryMovement.count({where:{stockId:inventoryStockId,unit:'roll'}}),1);
+    const oldUnitExport=await inventoryWrite('/export',both,{type:'history',ids:[ledger[0].id]});
+    assert.equal(oldUnitExport.status,200);assert.match(await oldUnitExport.text(),/"rolls"/);
     const removeLead=await orgWrite('/departments/'+leadTestDepartmentId,'PATCH',{name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:null,active:true});
     assert.equal(removeLead.status,200);
     assert.equal((await fetch(base+'/api/v1/auth/me',{headers:{cookie:leadCookies}})).status,401);

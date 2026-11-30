@@ -582,6 +582,7 @@ model InventoryMovement {
   stock InventoryStock @relation(fields: [stockId], references: [id], onDelete: Restrict)
   action String
   quantity Int
+  unit String
   before Int
   after Int
   actorId String
