@@ -14,6 +14,10 @@
 - Match the existing GSpace color tokens, typography, spacing, responsiveness, and accessibility patterns. Keep modal layouts and footers consistent with approved reference designs.
 - Changes to common control styling must be checked in the Resources catalog filters and Add Resource wizard to avoid regressions.
 
+## Module access
+
+- Overview is restricted to authenticated `SYSTEM_ADMIN` and `COMPANY_ADMIN` roles. Branch Managers and Department Leads start at Resources; other roles fall back to their first authorized module. Apply the same rule to navigation, search, direct routes and any future Overview API endpoints; do not change other module permissions to enforce it.
+
 ## Workflow
 
 - Implement and test new features on a dedicated feature branch based on `GSpace-production`.

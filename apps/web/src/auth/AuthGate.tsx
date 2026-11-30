@@ -24,10 +24,10 @@ export function useAuth() {
 }
 
 /** Client-side navigation convenience only. Server-side authorization is authoritative. */
-export function canOpenModule(id: string, permissions: string[]): boolean {
+export function canOpenModule(id: string, permissions: string[], roleKey: string): boolean {
   const has = (...keys: string[]) => keys.some(key => permissions.includes(key));
   switch (id) {
-    case 'overview': return true;
+    case 'overview': return roleKey === 'SYSTEM_ADMIN' || roleKey === 'COMPANY_ADMIN';
     case 'resources': return has('assets.view');
     case 'assignments': return has('assets.view', 'assignments.manage');
     case 'approvals': return has('approvals.request', 'approvals.review', 'approvals.configure', 'audit.view');

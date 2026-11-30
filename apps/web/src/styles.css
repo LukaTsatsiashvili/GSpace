@@ -69,4 +69,3 @@
 .admin-scroll-shell>.main-area>.topbar{flex:none}
 .admin-scroll-shell>.main-area>.content{flex:1;min-height:0;min-width:0;width:100%;margin:0 auto;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
 .admin-scroll-shell:has(.am-overlay)>.main-area>.content,.admin-scroll-shell:has(.am-notice-layer)>.main-area>.content{overflow-y:hidden}
-.dl-overview{display:grid;gap:18px}.dl-overview .ui-card{padding:20px}.dl-overview h2{font-size:15px;margin:0 0 16px}.dl-overview-list{display:grid;gap:10px}.dl-overview-row{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)}.dl-overview-row:last-child{border-bottom:0}.dl-overview-row small{color:var(--muted)}
