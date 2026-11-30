@@ -14,7 +14,7 @@ const uuid = z.string().uuid();
 const field = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
   label: z.string().trim().min(2).max(100),
-  type: z.enum(['text', 'number', 'date', 'select', 'multi_select']),
+  type: z.enum(['text', 'number', 'date', 'select', 'multi_select','image']),
   required: z.boolean().default(false),
   options: z.array(z.string().trim().min(1).max(100)).min(1).max(40).optional()
 }).strict().superRefine((value, ctx) => {
@@ -47,6 +47,12 @@ const configuration = z.object({
 });
 const dynamicValues = z.record(z.union([z.string().max(2000), z.array(z.string().max(100)).max(40)]))
   .refine(value => Object.keys(value).length <= 20);
+const imageInput = z.union([
+ z.object({fieldKey:z.string().max(40),existingId:uuid}).strict(),
+ z.object({fieldKey:z.string().max(40),filename:z.string().trim().min(1).max(180),mimeType:z.enum(['image/jpeg','image/png','image/webp']),base64:z.string().max(2796204)}).strict()
+]);
+const imagesInput=z.array(imageInput).max(8);
+type ImageInput=z.infer<typeof imageInput>;
 const submit = z.object({
   typeId: uuid,
   branchId: uuid,
@@ -54,10 +60,10 @@ const submit = z.object({
   title: z.string().trim().min(3).max(180),
   reason: z.string().trim().min(3).max(3000),
   amount: z.number().finite().min(0).max(999999999).nullable().default(null),
-  values: dynamicValues.default({})
+  values: dynamicValues.default({}), images:imagesInput.default([])
 }).strict();
 const resubmit = z.object({ reason: z.string().trim().min(3).max(3000), values: dynamicValues,
-  beneficiaryId: uuid.nullable().optional() }).strict();
+  beneficiaryId: uuid.nullable().optional(),images:imagesInput.optional() }).strict();
 const decide = z.object({
   decision: z.enum(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED']),
   comment: z.string().trim().max(2000).default('')
@@ -86,11 +92,11 @@ function error(res: Response, e: unknown) {
   if (e instanceof Error && [
     'WORKFLOW_INVALID', 'INVALID_FIELDS', 'INVALID_APPROVERS', 'BRANCH_INACTIVE',
     'TYPE_INACTIVE', 'INVALID_ROLE', 'INVALID_STATE', 'REVIEW_NOT_ASSIGNED',
-    'INVALID_BENEFICIARY', 'BENEFICIARY_REQUIRED'
+    'INVALID_BENEFICIARY', 'BENEFICIARY_REQUIRED','INVALID_IMAGE','IMAGE_REQUIRED','IMAGE_LIMIT'
   ].includes(e.message)) {
     const status = ['INVALID_STATE'].includes(e.message) ? 409 :
       e.message === 'REVIEW_NOT_ASSIGNED' ? 403 : 400;
-    fail(res, status, e.message, e.message.replace(/_/g, ' ').toLowerCase());
+    fail(res,status,e.message,({INVALID_IMAGE:'Upload valid JPEG, PNG or WebP images',IMAGE_REQUIRED:'At least one image is required for each required image field',IMAGE_LIMIT:'Maximum 4 images per field, 8 per request, 2 MB each and 6 MB total'} as Record<string,string>)[e.message]??e.message.replace(/_/g,' ').toLowerCase());
     return true;
   }
   if (e instanceof Prisma.PrismaClientKnownRequestError &&
@@ -117,6 +123,7 @@ function validateValues(fields: Field[], values: Record<string, string | string[
   if (Object.keys(values).some(key => !keys.has(key))) throw Error('INVALID_FIELDS');
   for (const f of fields) {
     const value = values[f.key];
+    if(f.type==='image'){if(value!==undefined)throw Error('INVALID_FIELDS');continue;}
     const empty = value === undefined || value === '' || (Array.isArray(value) && !value.length);
     if (f.required && empty) throw Error('INVALID_FIELDS');
     if (empty) continue;
@@ -130,6 +137,36 @@ function validateValues(fields: Field[], values: Record<string, string | string[
           Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) throw Error('INVALID_FIELDS');
     }
   }
+}
+// Binary files never enter dynamic JSON, list payloads or audit details.
+async function saveImages(tx:Prisma.TransactionClient,requestId:string,fields:Field[],submitted:ImageInput[]|undefined){
+ const previous=await tx.approvalImage.findMany({where:{requestId,active:true},select:{id:true,fieldKey:true,byteSize:true}});
+ const input:ImageInput[]=submitted??previous.map(p=>({fieldKey:p.fieldKey,existingId:p.id}));
+ const byField=new Map<string,number>();const keep=new Set<string>();let bytes=0;
+ const inserts:{requestId:string;fieldKey:string;filename:string;mimeType:string;byteSize:number;content:Uint8Array}[]=[];
+ for(const item of input){
+  if(!fields.some(f=>f.key===item.fieldKey&&f.type==='image'))throw Error('INVALID_IMAGE');
+  byField.set(item.fieldKey,(byField.get(item.fieldKey)??0)+1);
+  if((byField.get(item.fieldKey)??0)>4)throw Error('IMAGE_LIMIT');
+  if('existingId' in item){
+   const old=previous.find(p=>p.id===item.existingId&&p.fieldKey===item.fieldKey);
+   if(!old||keep.has(old.id))throw Error('INVALID_IMAGE');
+   keep.add(old.id);bytes+=old.byteSize;continue;
+  }
+  if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.base64)||/[\x00-\x1f/\\]/.test(item.filename))throw Error('INVALID_IMAGE');
+  const b=Buffer.from(item.base64,'base64');
+  if(b.length>2*1024*1024)throw Error('IMAGE_LIMIT');
+  const valid=item.mimeType==='image/jpeg'?b.length>4&&b[0]===255&&b[1]===216&&b[2]===255&&b[b.length-2]===255&&b[b.length-1]===217:
+    item.mimeType==='image/png'?b.length>24&&b.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&b.toString('ascii',12,16)==='IHDR':
+    b.length>16&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP';
+  if(!valid)throw Error('INVALID_IMAGE');
+  bytes+=b.length;inserts.push({requestId,fieldKey:item.fieldKey,filename:item.filename,mimeType:item.mimeType,byteSize:b.length,content:Uint8Array.from(b)});
+ }
+ if(input.length>8||bytes>6*1024*1024)throw Error('IMAGE_LIMIT');
+ if(fields.some(f=>f.type==='image'&&f.required&&!byField.get(f.key)))throw Error('IMAGE_REQUIRED');
+ await tx.approvalImage.updateMany({where:{requestId,active:true,id:{notIn:[...keep]}},data:{active:false}});
+ if(inserts.length)await tx.approvalImage.createMany({data:inserts});
+ return tx.approvalImage.findMany({where:{requestId,active:true},select:{id:true,fieldKey:true,filename:true}});
 }
 async function validateTargets(tx: Prisma.TransactionClient, steps: Step[]) {
   const userIds = [...new Set(steps.flatMap(s => s.targets.filter(t => t.kind === 'USER').map(t => t.id)))];
@@ -170,6 +207,7 @@ const include = {
   requester: { select: { id: true, fullName: true } },
   beneficiary: { select: { id: true, fullName: true } },
   reviews: { include: { reviewer: { select: { id: true, fullName: true } } }, orderBy: [{ step: 'asc' }, { reviewer: { fullName: 'asc' } }] },
+  images:{where:{active:true},select:{id:true,fieldKey:true,filename:true,mimeType:true,byteSize:true},orderBy:{createdAt:'asc'}},
   events: { orderBy: { createdAt: 'desc' }, take: 200 }
 } satisfies Prisma.ApprovalRequestInclude;
 type ApprovalRow = Prisma.ApprovalRequestGetPayload<{ include: typeof include }>;
@@ -182,7 +220,7 @@ function toJson(row: ApprovalRow, actor: Actor) {
   return {
     id: row.id, code: row.code, title: row.title, reason: row.reason,
     amount: row.amount?.toString() ?? null, status: row.status, currentStep: row.currentStep,
-    totalSteps: steps.length, steps, values: row.values, fields: row.version.fields,
+    totalSteps: steps.length, steps, values: row.values, fields: row.version.fields,images:row.images,
     typeId: row.typeId, type: row.type.name, typeCode: row.type.code,
     version: row.version.version, requesterId: row.requesterId, requester: row.requester.fullName,
     beneficiaryId: row.beneficiaryId, beneficiary: row.beneficiary?.fullName ?? null,
@@ -341,12 +379,25 @@ router.post('/', run(async (req, res) => {
         dueAt: new Date(Date.now() + version.deadlineDays * 86_400_000),
         reviews: { create: ids.flatMap((userIds, index) => userIds.map(reviewerId => ({ step: index, reviewerId }))) }
       } });
+      const images=await saveImages(tx,created.id,configFields(version.fields),data.images);
       await audit(tx, actor, 'SUBMITTED', created.id, '',
-        { typeId: type.id, version: version.version, beneficiaryId: data.beneficiaryId, branchId: data.branchId });
+        { typeId: type.id, version: version.version, beneficiaryId: data.beneficiaryId, branchId: data.branchId,images });
       return code;
     });
     res.status(201).json({ code });
   } catch (e) { if (!error(res, e)) throw e; }
+}));
+router.get('/:id/images/:imageId',run(async(req,res)=>{
+ const actor=principal(res);const id=uuid.parse(req.params.id),imageId=uuid.parse(req.params.imageId);
+ const row=await db.approvalRequest.findUnique({where:{id},include});
+ if(!row||!visible(actor,row)){fail(res,404,'NOT_FOUND','Image not found');return;}
+ const file=await db.approvalImage.findFirst({where:{id:imageId,requestId:id,active:true}});
+ if(!file){fail(res,404,'NOT_FOUND','Image not found');return;}
+ res.setHeader('Cache-Control','private, no-store');
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+ res.setHeader('Content-Disposition',(req.query.download==='1'?'attachment':'inline')+"; filename*=UTF-8''"+encodeURIComponent(file.filename));
+ res.type(file.mimeType).send(Buffer.from(file.content));
 }));
 router.get('/:id', run(async (req, res) => {
   const actor = principal(res);
@@ -399,6 +450,7 @@ router.post('/:id/decision', run(async (req, res) => {
 }));
 router.post('/:id/resubmit', run(async (req, res) => {
   const actor = principal(res);
+  if(!canRequest(actor)){fail(res,403,'FORBIDDEN','Requester permission required');return;}
   const id = uuid.parse(req.params.id);
   const data = resubmit.parse(req.body);
   try {
@@ -419,7 +471,8 @@ router.post('/:id/resubmit', run(async (req, res) => {
       await tx.approvalReview.updateMany({ where: { requestId: id }, data: {
         status: 'PENDING', decidedAt: null, comment: ''
       } });
-      await audit(tx, actor, 'RESUBMITTED', id, '', { retainedVersion: row.version.version, beneficiaryId });
+      const images=await saveImages(tx,id,configFields(row.version.fields),data.images);
+      await audit(tx, actor, 'RESUBMITTED', id, '', { retainedVersion: row.version.version, beneficiaryId,images });
     });
     res.json({ ok: true });
   } catch (e) { if (!error(res, e)) throw e; }

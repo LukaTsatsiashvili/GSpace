@@ -422,6 +422,7 @@ model ApprovalRequest {
   dueAt        DateTime?
   completedAt  DateTime?
   reviews      ApprovalReview[]
+  images       ApprovalImage[]
   events       ApprovalEvent[]
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
@@ -527,4 +528,18 @@ model BranchTransferEvent {
   notes String @default("")
   createdAt DateTime @default(now())
   @@index([transferId, createdAt])
+}
+
+model ApprovalImage {
+  id String @id @default(uuid())
+  requestId String
+  request ApprovalRequest @relation(fields:[requestId],references:[id],onDelete:Restrict)
+  fieldKey String
+  filename String
+  mimeType String
+  byteSize Int
+  content Bytes
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  @@index([requestId,active])
 }
