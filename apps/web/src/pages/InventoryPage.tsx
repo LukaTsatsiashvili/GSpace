@@ -1,115 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, Box, Check, Clock3, Plus, Warehouse } from 'lucide-react';
-import { Badge, Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
-import {
-  branches, categories, isLowStock, movements, stockItems, storageLocations,
-  type InventoryItem, type InventoryTab, type StorageLocation
-} from './inventory-data';
-import { AddLocationDialog, IssueConsumablesDialog, StockItemDrawer, StorageLocationDrawer } from './InventoryDialogs';
+import { Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
+import { OrganizationFilters, useOrganizationFilter } from '../components/OrganizationFilters';
+import { useToast } from '../components/toast';
+import { inventoryApi, isLowStock, actionLabel, dateText, type InventoryData, type InventoryItem, type InventoryTab, type StorageLocation } from './inventory-data';
+import { InventoryActionDialog, StockItemDrawer, StorageLocationDrawer, type DialogMode } from './InventoryDialogs';
 import './inventory.css';
-
-const tabs: InventoryTab[] = ['Stock overview', 'Locations', 'Movement history'];
-
-function Availability({ low }: { low: boolean }) {
-  return <span className={'iv-availability ' + (low ? 'low' : 'ok')}><span className="iv-dot"/>{low ? 'Low stock' : 'In stock'}</span>;
-}
-
-export default function InventoryPage() {
-  const [tab, setTab] = useState<InventoryTab>('Stock overview');
-  const [search, setSearch] = useState('');
-  const [branch, setBranch] = useState('All branches');
-  const [category, setCategory] = useState('All categories');
-  const [lowOnly, setLowOnly] = useState(false);
-  const [itemDetails, setItemDetails] = useState<InventoryItem | null>(null);
-  const [locationDetails, setLocationDetails] = useState<StorageLocation | null>(null);
-  const [addLocation, setAddLocation] = useState(false);
-  const [issue, setIssue] = useState(false);
-  const [exportType, setExportType] = useState<'stock' | 'history' | null>(null);
-
-  const shownItems = useMemo(() => stockItems.filter(item => {
-    const q = search.trim().toLowerCase();
-    const found = !q || [item.id, item.name, item.category, item.location, item.branch].some(v => v.toLowerCase().includes(q));
-    return found && (branch === 'All branches' || item.branch === branch)
-      && (category === 'All categories' || item.category === category)
-      && (!lowOnly || isLowStock(item));
-  }), [search, branch, category, lowOnly]);
-
-  const clearFilters = () => { setSearch(''); setBranch('All branches'); setCategory('All categories'); setLowOnly(false); };
-
-  return <div className="iv-page">
-    <PageHeader eyebrow="STOCK MANAGEMENT / CONSUMABLES" title="Inventory"
-      badgeLabel="UI concept · sample data"
-      description="Track consumable stock by branch and location, with clear issue and adjustment history."
-      actions={<>
-        <Button icon={<ArrowDownToLine size={16}/>} onClick={() => setExportType('stock')}>Export</Button>
-        <Button variant="primary" icon={<Plus size={16}/>} onClick={() => setIssue(true)}>Issue consumables</Button>
-      </>}/>
-    <div className="iv-summary">
-      <Card className="iv-stat"><div className="iv-stat-top"><span>Tracked stock items</span><span className="iv-stat-icon blue"><Box size={19}/></span></div><strong>342</strong><small>Across all locations</small></Card>
-      <Card className="iv-stat"><div className="iv-stat-top"><span>Low-stock alerts</span><span className="iv-stat-icon amber"><Clock3 size={19}/></span></div><strong>9</strong><small>Below configured minimum</small></Card>
-      <Card className="iv-stat"><div className="iv-stat-top"><span>Storage locations</span><span className="iv-stat-icon purple"><Warehouse size={19}/></span></div><strong>14</strong><small>Multiple locations per branch</small></Card>
-      <Card className="iv-stat"><div className="iv-stat-top"><span>Issues this month</span><span className="iv-stat-icon mint"><Check size={19}/></span></div><strong>127</strong><small>Recorded by user and quantity</small></Card>
-    </div>
-    <Card className="iv-catalog">
-      <SectionTabs tabs={tabs} selected={tab} onChange={value => setTab(value as InventoryTab)}/>
-      {tab === 'Stock overview' ? <>
-        <div className="iv-toolbar">
-          <SearchInput className="iv-search" aria-label="Search stock" placeholder="Search stock item, ID or location..." value={search} onChange={e => setSearch(e.target.value)}/>
-          <Select className="iv-filter" label="Filter branch" options={['All branches', ...branches]} value={branch} onChange={setBranch}/>
-          <Select className="iv-filter" label="Filter category" options={['All categories', ...categories]} value={category} onChange={setCategory}/>
-          <div className="iv-toolbar-space"/>
-          <Button className={lowOnly ? 'iv-low-toggle active' : 'iv-low-toggle'} aria-pressed={lowOnly} onClick={() => setLowOnly(x => !x)}>Low stock only</Button>
-          <Button onClick={clearFilters}>Clear</Button>
-        </div>
-        <div className="iv-table-scroll"><table className="iv-table">
-          <thead><tr><th>STOCK ITEM</th><th>CATEGORY</th><th>BRANCH / LOCATION</th><th>ON HAND</th><th>MINIMUM</th><th>AVAILABILITY</th><th aria-label="Actions"/></tr></thead>
-          <tbody>{shownItems.map(item => <tr key={item.id} role="button" tabIndex={0} aria-label={'Open stock details for ' + item.name} onClick={() => setItemDetails(item)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setItemDetails(item); } }}>
-            <td><strong>{item.name}</strong><small>{item.id} · Updated {item.updated}</small></td>
-            <td className="iv-muted-cell">{item.category}</td>
-            <td><strong>{item.branch}</strong><small>{item.location}</small></td>
-            <td><strong className={isLowStock(item) ? 'iv-low-quantity' : undefined}>{item.onHand} <span className="iv-unit">{item.unit}</span></strong></td>
-            <td className="iv-muted-cell">{item.minimum} {item.unit}</td>
-            <td><Availability low={isLowStock(item)}/></td>
-            <td className="iv-row-icon"><ArrowLeftRight size={18}/></td>
-          </tr>)}</tbody>
-        </table></div>
-        {!shownItems.length && <div className="iv-empty-state"><Box size={28}/><strong>No stock records found</strong><span>Try clearing your filters or searching another item.</span><Button onClick={clearFilters}>Clear filters</Button></div>}
-        <div className="iv-catalog-footer">{shownItems.length} sample stock item{shownItems.length === 1 ? '' : 's'} · quantities are illustrative</div>
-      </> : tab === 'Locations' ? <>
-        <div className="iv-section-heading"><div><h2>Storage by branch</h2><p>A branch may contain multiple named warehouses or storage locations.</p></div>
-          <Button variant="primary" icon={<Plus size={16}/>} onClick={() => setAddLocation(true)}>Add location</Button></div>
-        <div className="iv-locations-grid">
-          {storageLocations.map(location => <button key={location.id} type="button" className="iv-location-card" onClick={() => setLocationDetails(location)} aria-label={'Open ' + location.name + ' details'}>
-            <span className="iv-location-icon"><Warehouse size={20}/></span><strong>{location.name}</strong>
-            <span>{location.branch}</span>
-            <small>{location.tracked} stock units tracked · {location.alerts} alert{location.alerts === 1 ? '' : 's'}</small>
-          </button>)}
-        </div>
-      </> : <>
-        <div className="iv-section-heading"><div><h2>Movement &amp; adjustment history</h2><p>Consumable issues, inbound stock and authorized adjustments.</p></div>
-          <Button icon={<ArrowDownToLine size={16}/>} onClick={() => setExportType('history')}>Export history</Button></div>
-        <div className="iv-table-scroll"><table className="iv-history-table">
-          <thead><tr><th>DATE</th><th>ACTION</th><th>STOCK ITEM</th><th>PERFORMED BY / REASON</th><th>QUANTITY</th></tr></thead>
-          <tbody>{movements.map(movement => <tr key={movement.id}>
-            <td>{movement.date}</td><td><strong>{movement.action}</strong></td><td>{movement.item}</td><td>{movement.performer} · {movement.context}</td>
-            <td><strong className={movement.quantity > 0 ? 'iv-positive' : 'iv-negative'}>{movement.quantity > 0 ? '+' : ''}{movement.quantity}</strong></td>
-          </tr>)}</tbody>
-        </table></div>
-        <div className="iv-catalog-footer">Every stock adjustment requires an authorized user and reason.</div>
-      </>}
-    </Card>
-    <p className="iv-page-note"><Badge tone="blue">UI preview</Badge><span>All inventory data is illustrative. No stock changes or exports are performed.</span></p>
-    {itemDetails && <StockItemDrawer key={itemDetails.id} item={itemDetails} close={() => setItemDetails(null)}/>}
-    {locationDetails && <StorageLocationDrawer key={locationDetails.id} location={locationDetails} close={() => setLocationDetails(null)}/>}
-    {issue && <IssueConsumablesDialog close={() => setIssue(false)}/>}
-    {addLocation && <AddLocationDialog close={() => setAddLocation(false)}/>}
-    {exportType && <div className="iv-export-overlay" onMouseDown={() => setExportType(null)}>
-      <section role="dialog" aria-modal="true" aria-labelledby="iv-export-title" className="iv-notice-dialog" onMouseDown={e => e.stopPropagation()}>
-        <span className="iv-notice-icon"><ArrowDownToLine size={23}/></span>
-        <h3 id="iv-export-title">{exportType === 'history' ? 'Export movement history' : 'Export inventory'}</h3>
-        <p>Exports require authorized, connected production inventory data. The displayed stock figures and history are sample information, not an official report.</p>
-        <Button variant="primary" onClick={() => setExportType(null)}>Got it</Button>
-      </section>
-    </div>}
-  </div>;
+const tabs:InventoryTab[]=['Stock overview','Locations','Movement history'];
+function Availability({item}:{item:InventoryItem}){return <span className={'iv-availability '+(isLowStock(item)?'low':'ok')}><span className="iv-dot"/>{item.onHand===0?'Out of stock':isLowStock(item)?'Low stock':'In stock'}</span>;}
+export default function InventoryPage(){
+ const toast=useToast();const org=useOrganizationFilter();
+ const [data,setData]=useState<InventoryData|null>(null);const [loadError,setLoadError]=useState('');const [loading,setLoading]=useState(true);
+ const [tab,setTab]=useState<InventoryTab>('Stock overview');const [search,setSearch]=useState('');const [category,setCategory]=useState('All categories');const [lowOnly,setLowOnly]=useState(false);
+ const [itemDetails,setItemDetails]=useState<InventoryItem|null>(null);const [locationDetails,setLocationDetails]=useState<StorageLocation|null>(null);
+ const [dialog,setDialog]=useState<{mode:DialogMode;item?:InventoryItem}|null>(null);const [exporting,setExporting]=useState(false);
+ useEffect(()=>{let live=true;inventoryApi.list().then(d=>{if(live)setData(d);}).catch(e=>{if(live)setLoadError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[]);
+ async function refresh(){setLoading(true);setLoadError('');try{setData(await inventoryApi.list());}catch(e){setData(null);setLoadError(e instanceof Error?e.message:'Inventory unavailable');}finally{setLoading(false);}}
+ const items=data?.stock??[];const locations=data?.locations??[];const history=data?.movements??[];
+ const scoped=items.filter(i=>org.matches(i.branchId));const categories=[...new Set(scoped.map(i=>i.category))].sort();
+ const shownItems=scoped.filter(i=>(category==='All categories'||i.category===category)&&(!lowOnly||isLowStock(i))&&[i.code,i.name,i.category,i.branch,i.department??'',i.location].some(v=>v.toLowerCase().includes(search.trim().toLowerCase())));
+ const shownLocations=locations.filter(l=>org.matches(l.branchId));const shownHistory=history.filter(m=>org.matches(m.branchId));
+ function clear(){setSearch('');setCategory('All categories');setLowOnly(false);org.reset();}
+ function open(mode:DialogMode,item?:InventoryItem){setItemDetails(null);setDialog({mode,item});}
+ async function download(type:'stock'|'history'){setExporting(true);try{const ids=(type==='stock'?shownItems:shownHistory).map(i=>i.id);if(ids.length>1000)throw Error('Narrow filters to at most 1000 records for export');await inventoryApi.export(type,ids);toast.success('Export downloaded');}catch(e){toast.error(e instanceof Error?e.message:'Export failed');}finally{setExporting(false);}}
+ return <div className="iv-page"><PageHeader eyebrow="STOCK MANAGEMENT / CONSUMABLES" title="Inventory" badgeLabel="Live inventory" description="Track consumable stock by branch and location, with clear issue and adjustment history." actions={<>{data?.canExport&&<Button icon={<ArrowDownToLine size={16}/>} disabled={exporting||!shownItems.length} onClick={()=>void download('stock')}>Export</Button>}<Button disabled={!data||loading||!locations.length} icon={<Plus size={16}/>} onClick={()=>open('stock')}>Register stock</Button><Button variant="primary" disabled={!data||loading||!items.some(i=>i.onHand>0)} icon={<Plus size={16}/>} onClick={()=>open('ISSUE')}>Issue consumables</Button></>}/>
+ {loading&&<p className="iv-page-note" role="status">Loading inventory…</p>}{loadError&&<Card><p role="alert">{loadError}</p><Button onClick={()=>void refresh()}>Retry</Button></Card>}
+ {data&&<><div className="iv-summary"><Card className="iv-stat"><div className="iv-stat-top"><span>Tracked stock items</span><span className="iv-stat-icon blue"><Box size={19}/></span></div><strong>{items.length}</strong><small>Accessible locations</small></Card><Card className="iv-stat"><div className="iv-stat-top"><span>Low-stock alerts</span><span className="iv-stat-icon amber"><Clock3 size={19}/></span></div><strong>{items.filter(isLowStock).length}</strong><small>Below minimum or out of stock</small></Card><Card className="iv-stat"><div className="iv-stat-top"><span>Storage locations</span><span className="iv-stat-icon purple"><Warehouse size={19}/></span></div><strong>{locations.length}</strong><small>Accessible locations</small></Card><Card className="iv-stat"><div className="iv-stat-top"><span>Issues this month</span><span className="iv-stat-icon mint"><Check size={19}/></span></div><strong>{data.issues}</strong><small>Recorded issue operations · UTC month</small></Card></div>
+ <Card className="iv-catalog"><SectionTabs tabs={tabs} selected={tab} onChange={v=>setTab(v as InventoryTab)}/>
+ <div className="iv-toolbar"><OrganizationFilters filter={org}/>{tab==='Stock overview'&&<><SearchInput className="iv-search" aria-label="Search stock" placeholder="Search stock item, ID or location..." value={search} onChange={e=>setSearch(e.target.value)}/><Select className="iv-filter" label="Filter category" options={['All categories',...categories]} value={category} onChange={setCategory}/><div className="iv-toolbar-space"/><Button className={lowOnly?'iv-low-toggle active':'iv-low-toggle'} aria-pressed={lowOnly} onClick={()=>setLowOnly(x=>!x)}>Low stock only</Button></>}<Button onClick={clear}>Clear</Button></div>
+ {tab==='Stock overview'?<><div className="iv-table-scroll"><table className="iv-table"><thead><tr><th>STOCK ITEM</th><th>CATEGORY</th><th>BRANCH / LOCATION</th><th>ON HAND</th><th>MINIMUM</th><th>AVAILABILITY</th><th aria-label="Actions"/></tr></thead><tbody>{shownItems.map(item=><tr key={item.id} role="button" tabIndex={0} aria-label={'Open stock details for '+item.name} onClick={()=>setItemDetails(item)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setItemDetails(item);}}}><td><strong>{item.name}</strong><small>{item.code} · Updated {dateText(item.updated)}</small></td><td className="iv-muted-cell">{item.category}</td><td><strong>{item.branch}{item.department?' / '+item.department:''}</strong><small>{item.location}</small></td><td><strong className={isLowStock(item)?'iv-low-quantity':undefined}>{item.onHand} <span className="iv-unit">{item.unit}</span></strong></td><td className="iv-muted-cell">{item.minimum} {item.unit}</td><td><Availability item={item}/></td><td className="iv-row-icon"><ArrowLeftRight size={18}/></td></tr>)}</tbody></table></div>
+ {!shownItems.length&&<div className="iv-empty-state"><Box size={28}/><strong>No stock records found</strong><span>{locations.length?'Register stock or clear the filters.':'Create a storage location first.'}</span><Button onClick={()=>locations.length?open('stock'):open('location')}>{locations.length?'Register stock':'Add location'}</Button></div>}<div className="iv-catalog-footer">{shownItems.length} stock records</div></>:tab==='Locations'?<><div className="iv-section-heading"><div><h2>Storage by branch</h2><p>Multiple storage locations per branch or office department.</p></div><Button variant="primary" icon={<Plus size={16}/>} onClick={()=>open('location')}>Add location</Button></div><div className="iv-locations-grid">{shownLocations.map(location=>{const rows=items.filter(i=>i.locationId===location.id);return <button key={location.id} type="button" className="iv-location-card" onClick={()=>setLocationDetails(location)} aria-label={'Open '+location.name+' details'}><span className="iv-location-icon"><Warehouse size={20}/></span><strong>{location.name}</strong><span>{location.branch}{location.department?' / '+location.department:''}</span><small>{rows.length} stock records · {rows.filter(isLowStock).length} alerts</small></button>;})}</div>{!shownLocations.length&&<div className="iv-empty-state"><Warehouse size={28}/><strong>No storage locations found</strong><span>Create a location or clear filters.</span></div>}</>:<><div className="iv-section-heading"><div><h2>Movement &amp; adjustment history</h2><p>Consumable issues, inbound stock and authorized adjustments.</p></div>{data.canExport&&<Button icon={<ArrowDownToLine size={16}/>} disabled={exporting||!shownHistory.length} onClick={()=>void download('history')}>Export history</Button>}</div><div className="iv-table-scroll"><table className="iv-history-table"><thead><tr><th>DATE</th><th>ACTION</th><th>STOCK ITEM</th><th>PERFORMED BY / REASON</th><th>QUANTITY</th></tr></thead><tbody>{shownHistory.map(m=><tr key={m.id}><td>{dateText(m.date)}</td><td><strong>{actionLabel[m.action]}</strong></td><td>{m.item} · {m.code}<small>{m.branch}{m.department?' / '+m.department:''} / {m.location}</small></td><td>{m.performer}{m.recipient?' → '+m.recipient:''} · {m.context}</td><td><strong className={m.quantity>0?'iv-positive':'iv-negative'}>{m.quantity>0?'+':''}{m.quantity} {m.unit}</strong><small>{m.before} → {m.after}</small></td></tr>)}</tbody></table></div>{!shownHistory.length&&<div className="iv-empty-state"><Box size={28}/><strong>No movements found</strong></div>}<div className="iv-catalog-footer">Showing {shownHistory.length} of {data.totalMovements} accessible movements{data.totalMovements>history.length?' · latest 200 loaded; filters and export apply to loaded records.':''}</div></>}
+ </Card><p className="iv-page-note">Consumables are counted separately from individually tracked Resources. Every quantity change records the actor, reason and before/after balance.</p>
+ {itemDetails&&<StockItemDrawer item={itemDetails} close={()=>setItemDetails(null)} open={open}/>}
+ {locationDetails&&<StorageLocationDrawer location={locationDetails} items={items} close={()=>setLocationDetails(null)}/>}
+ {dialog&&<InventoryActionDialog mode={dialog.mode} initial={dialog.item} data={data} close={()=>setDialog(null)} saved={refresh}/>}
+ </>}</div>;
 }
