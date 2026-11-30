@@ -1,5 +1,5 @@
 export type ApprovalField = {
-  key: string; label: string; type: 'text' | 'number' | 'date' | 'select' | 'multi_select';
+  key: string; label: string; type: 'text' | 'number' | 'date' | 'select' | 'multi_select' | 'image';
   required: boolean; options?: string[];
 };
 export type ApproverTarget = { kind: 'USER' | 'ROLE'; id: string };
@@ -8,11 +8,14 @@ export type ApprovalTypeRecord = {
   id: string; code: string; name: string; description: string; active: boolean; version: number;
   fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean;
 };
+export type ApprovalImage={id:string;fieldKey:string;filename:string;mimeType:string;byteSize:number};
+export type ApprovalImageInput={fieldKey:string;existingId:string}|{fieldKey:string;filename:string;mimeType:string;base64:string};
+export const approvalImageUrl=(requestId:string,imageId:string)=>'/api/v1/approvals/'+encodeURIComponent(requestId)+'/images/'+encodeURIComponent(imageId);
 export type ApprovalRequestRecord = {
   id: string; code: string; title: string; reason: string; amount: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED' | 'CANCELLED';
   currentStep: number; totalSteps: number; steps: ApprovalStep[];
-  values: Record<string, string | string[]>; fields: ApprovalField[];
+  values: Record<string, string | string[]>; fields: ApprovalField[];images?:ApprovalImage[];
   typeId: string; type: string; typeCode: string; version: number;
   requesterId: string; requester: string; branchId: string; branch: string;
   beneficiaryId: string | null; beneficiary: string | null; beneficiaryRequired: boolean;
@@ -33,7 +36,7 @@ export type ApprovalLookups = {
 export type ApprovalTypeInput = Omit<ApprovalTypeRecord, 'id' | 'version'>;
 export type ApprovalSubmission = {
   typeId: string; branchId: string; beneficiaryId: string | null; title: string; reason: string;
-  amount: number | null; values: Record<string, string | string[]>;
+  amount: number | null; values: Record<string, string | string[]>;images?:ApprovalImageInput[];
 };
 async function responseError(response: Response): Promise<never> {
   const body = await response.json().catch(() => ({})) as { error?: { message?: string } };
@@ -66,8 +69,8 @@ export const approvalsApi = {
   decision: (id: string, decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED', comment: string) =>
     call<{ ok: true }>('/' + encodeURIComponent(id) + '/decision', 'POST', { decision, comment }),
   cancel: (id: string) => call<{ ok: true }>('/' + encodeURIComponent(id) + '/cancel', 'POST', {}),
-  resubmit: (id: string, reason: string, values: Record<string, string | string[]>, beneficiaryId: string | null) =>
-    call<{ ok: true }>('/' + encodeURIComponent(id) + '/resubmit', 'POST', { reason, values, beneficiaryId })
+  resubmit: (id: string, reason: string, values: Record<string, string | string[]>, beneficiaryId: string | null,images?:ApprovalImageInput[]) =>
+    call<{ ok: true }>('/' + encodeURIComponent(id) + '/resubmit', 'POST', { reason, values, beneficiaryId,images })
 };
 export async function exportApprovalCsv(requestIds: string[]) {
   const tokenResponse = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });

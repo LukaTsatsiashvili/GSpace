@@ -1,10 +1,10 @@
 import { OrganizationFilters,useOrganizationFilter } from '../components/OrganizationFilters';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDownToLine, ArrowLeftRight, CheckCheck, ClipboardList, Clock3, Filter, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDownToLine, ArrowLeftRight, CheckCheck, ClipboardList, Clock3, Filter, Plus, X, ImagePlus, ArrowUp, ArrowDown, Trash2, Info } from 'lucide-react';
 import { Badge, Button, Card, Checkbox, Input, NumberInput, PageHeader, SearchInput, SectionTabs, Select, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useAuth } from '../auth/AuthGate';
-import { approvalsApi, exportApprovalCsv,
+import { approvalsApi, exportApprovalCsv, approvalImageUrl,type ApprovalImageInput,type ApprovalImage,
   type ApprovalField, type ApprovalLookups, type ApprovalRequestRecord, type ApprovalStep,
   type ApprovalSubmission, type ApprovalTypeInput, type ApprovalTypeRecord, type ApproverTarget } from './approvals-api';
 import './approvals.css';
@@ -13,7 +13,7 @@ import './approvals-live.css';
 type Tab = 'My requests / reviews' | 'All requests' | 'Request types';
 const tabs: Tab[] = ['My requests / reviews', 'All requests', 'Request types'];
 const statuses = ['All statuses', 'PENDING', 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED'];
-const fieldTypes: ApprovalField['type'][] = ['text','number','date','select','multi_select'];
+const fieldTypes: ApprovalField['type'][] = ['text','number','date','select','multi_select','image'];
 function nice(value: string) { return value.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()); }
 function showDate(value?: string | null) { return value ? new Date(value).toLocaleDateString() : '—'; }
 function money(value: string | null) { return value === null ? '—' : '₾ ' + Number(value).toLocaleString(); }
@@ -46,6 +46,40 @@ function Modal({ title, description, children, close, footer, wide = false }: {
 function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   return <label className="ap-form-field"><span>{label}</span>{children}</label>;
 }
+type ImageDraft={key:string;fieldKey:string;filename:string;mimeType:string;byteSize:number;src:string;input:ApprovalImageInput};
+function existingImages(requestId:string,images:ApprovalImage[]):ImageDraft[]{return images.map(i=>({key:i.id,fieldKey:i.fieldKey,filename:i.filename,mimeType:i.mimeType,byteSize:i.byteSize,src:approvalImageUrl(requestId,i.id),input:{fieldKey:i.fieldKey,existingId:i.id}}));}
+function readImage(file:File):Promise<string>{return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Unable to read image'));reader.readAsDataURL(file);});}
+function ImageField({field,images,all,change,reading,setReading,disabled}:{field:ApprovalField;images:ImageDraft[];all:ImageDraft[];change:(items:ImageDraft[])=>void;reading:boolean;setReading:(v:boolean)=>void;disabled:boolean}){
+ const picker=useRef<HTMLInputElement>(null);const toast=useToast();const [drag,setDrag]=useState(false);const lock=useRef(false);
+ async function add(files:File[]){
+  if(disabled||reading||lock.current||!files.length)return;
+  if(images.length+files.length>4||all.length+files.length>8||all.reduce((n,i)=>n+i.byteSize,0)+files.reduce((n,f)=>n+f.size,0)>6*1024*1024){toast.error('Maximum 4 images per field, 8 per request and 6 MB total.');return;}
+  if(files.some(f=>!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size===0||f.size>2*1024*1024)){toast.error('Choose JPEG, PNG or WebP images up to 2 MB each.');return;}
+  lock.current=true;setReading(true);
+  try{const drafts=await Promise.all(files.map(async f=>{const src=await readImage(f);const input:ApprovalImageInput={fieldKey:field.key,filename:f.name,mimeType:f.type,base64:src.split(',')[1]};return {key:crypto.randomUUID(),fieldKey:field.key,filename:f.name,mimeType:f.type,byteSize:f.size,src,input};}));change([...images,...drafts]);}
+  catch(e){toast.error(message(e));}finally{lock.current=false;setReading(false);if(picker.current)picker.current.value='';}
+ }
+ return <div className="ap-image-field">
+  <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e=>void add(Array.from(e.target.files??[]))}/>
+  <div className={'ap-image-drop'+(drag?' dragging':'')} onDragOver={e=>{e.preventDefault();if(!reading&&!disabled)setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);void add(Array.from(e.dataTransfer.files));}}>
+   <Button icon={<ImagePlus size={18}/>} disabled={reading||disabled||images.length>=4} onClick={()=>picker.current?.click()}>{reading?'Reading images...':'Choose images'}</Button><small>or drag & drop · JPEG, PNG, WebP · 2 MB each · up to 4 per field</small>
+  </div>
+  <div className="ap-image-grid">{images.map(i=><div className="ap-image-tile" key={i.key}><img src={i.src} alt={i.filename}/><span title={i.filename}>{i.filename}</span><Button disabled={reading||disabled} icon={<Trash2 size={14}/>} onClick={()=>change(images.filter(x=>x.key!==i.key))}>Remove</Button></div>)}</div>
+ </div>;
+}
+function OptionEditor({options,change}:{options:string[];change:(v:string[])=>void}){
+ const [draft,setDraft]=useState('');const toast=useToast();
+ const duplicate=(v:string)=>options.some(o=>o.trim().toLowerCase()===v.trim().toLowerCase());
+ function add(){const v=draft.trim();if(!v||duplicate(v)||options.length>=40)return;change([...options,v]);setDraft('');}
+ function move(i:number,offset:number){const next=[...options];const j=i+offset;if(j<0||j>=next.length)return;[next[i],next[j]]=[next[j],next[i]];change(next);}
+ return <div className="ap-option-editor"><div className="ap-live-section-heading"><strong>Options</strong><small>{options.length} / 40</small></div>
+ {options.map((v,i)=><div className="ap-option-row" key={i}><Input aria-label={'Option '+(i+1)} maxLength={100} value={v} onChange={e=>change(options.map((x,j)=>j===i?e.target.value:x))}/>
+ <Button disabled={i===0} aria-label="Move option up" icon={<ArrowUp size={14}/>} onClick={()=>move(i,-1)}/>
+ <Button disabled={i===options.length-1} aria-label="Move option down" icon={<ArrowDown size={14}/>} onClick={()=>move(i,1)}/>
+ <Button aria-label="Remove option" icon={<Trash2 size={14}/>} onClick={()=>change(options.filter((_,j)=>i!==j))}/></div>)}
+ <div className="ap-option-row"><Input aria-label="New option" placeholder="Enter new option..." maxLength={100} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(duplicate(draft))toast.error('Option already exists.');else add();}}}/><Button disabled={!draft.trim()||duplicate(draft)||options.length>=40} icon={<Plus size={15}/>} onClick={add}>Add</Button></div>
+ {draft.trim()&&duplicate(draft)&&<small role="alert">This option already exists.</small>}<small>Use Enter or Add to create an option. Commas are allowed inside individual options.</small></div>;
+}
 function RequestForm({ types, lookups, close, saved, previous }: {
   types: ApprovalTypeRecord[]; lookups: ApprovalLookups; close: () => void; saved: () => Promise<void>;
   previous?: ApprovalRequestRecord
@@ -61,18 +95,23 @@ function RequestForm({ types, lookups, close, saved, previous }: {
   const [amount, setAmount] = useState(previous?.amount ?? '');
   const [values, setValues] = useState<Record<string, string | string[]>>(previous?.values ?? {});
   const [busy, setBusy] = useState(false);
+  const [images,setImages]=useState<ImageDraft[]>(()=>previous?existingImages(previous.id,previous.images??[]):[]);
+  const [reading,setReading]=useState(false);
   async function save() {
+    if(reading||busy)return;
+    const fields=previous?.fields??type?.fields??[];
+    const missing=fields.find(f=>f.type==='image'&&f.required&&!images.some(i=>i.fieldKey===f.key));if(missing){toast.error(missing.label+' requires at least one image.');return;}
     if (!type || !branchId || !title.trim() || !reason.trim()) { toast.error('Complete request type, branch, title and justification.'); return; }
     if ((previous?.beneficiaryRequired ?? type.beneficiaryRequired) && !beneficiaryId) {
       toast.error('Select the employee who will receive the requested asset.'); return;
     }
     setBusy(true);
     try {
-      if (previous) await approvalsApi.resubmit(previous.id, reason, values, beneficiaryId);
+      if (previous) await approvalsApi.resubmit(previous.id, reason, values, beneficiaryId,images.map(i=>i.input));
       else {
         const body: ApprovalSubmission = {
           typeId, branchId, beneficiaryId, title: title.trim(), reason: reason.trim(),
-          amount: amount.trim() === '' ? null : Number(amount), values
+          amount: amount.trim() === '' ? null : Number(amount), values,images:images.map(i=>i.input)
         };
         if (body.amount !== null && (!Number.isFinite(body.amount) || body.amount < 0)) throw Error('Enter a valid amount.');
         await approvalsApi.createRequest(body);
@@ -84,10 +123,10 @@ function RequestForm({ types, lookups, close, saved, previous }: {
   }
   return <Modal title={previous ? 'Resubmit request' : 'Create a request'}
     description="Submit an authenticated request against a saved workflow version." close={close} wide
-    footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={busy || !type} onClick={() => void save()}>{busy ? 'Saving...' : previous ? 'Resubmit request' : 'Submit request'}</Button></>}>
+    footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={busy || reading || !type} onClick={() => void save()}>{busy ? 'Saving...' : previous ? 'Resubmit request' : 'Submit request'}</Button></>}>
     <div className="ap-form-grid">
       <FieldRow label="Request type *"><Select label="Request type" value={type?.name ?? 'Choose type'} options={types.filter(t => t.active).map(t => t.name)}
-        onChange={value => { const selected = types.find(t => t.name === value); setTypeId(selected?.id ?? ''); setValues({}); setBeneficiaryId(null); }}/></FieldRow>
+        onChange={value => { if(reading||busy||previous)return;const selected = types.find(t => t.name === value); setTypeId(selected?.id ?? ''); setValues({}); setImages([]); setBeneficiaryId(null); }}/></FieldRow>
       <FieldRow label="Branch *"><Select label="Branch" value={lookups.branches.find(b => b.id === branchId)?.name ?? 'Choose branch'}
         options={lookups.branches.map(b => b.name)} onChange={value => { setBranchId(lookups.branches.find(b => b.name === value)?.id ?? ''); setBeneficiaryId(null); }}/></FieldRow>
       <FieldRow label={'Requested for employee' + ((previous?.beneficiaryRequired ?? type?.beneficiaryRequired) ? ' *' : ' (optional)')}>
@@ -101,9 +140,9 @@ function RequestForm({ types, lookups, close, saved, previous }: {
     </div>
     {type && <><div className="ap-live-section"><h3>Configured form fields · v{previous?.version ?? type.version}</h3>
       {type.fields.length === 0 && <p>No additional fields in this request type.</p>}
-      <div className="ap-form-grid">{(previous?.fields ?? type.fields).map(f => <div key={f.key} className={f.type === 'multi_select' ? 'ap-full' : ''}>
+      <div className="ap-form-grid">{(previous?.fields ?? type.fields).map(f => <div key={f.key} className={['multi_select','image'].includes(f.type) ? 'ap-full' : ''}>
         <FieldRow label={f.label + (f.required ? ' *' : '')}>
-          {f.type === 'select' ? <Select label={f.label}
+          {f.type === 'image' ? <ImageField field={f} images={images.filter(i=>i.fieldKey===f.key)} all={images} reading={reading} setReading={setReading} disabled={busy} change={items=>setImages(old=>[...old.filter(i=>i.fieldKey!==f.key),...items])}/> : f.type === 'select' ? <Select label={f.label}
             value={typeof values[f.key] === 'string' && values[f.key] ? values[f.key] as string : 'Choose option'}
             options={['Choose option', ...(f.options ?? [])]}
             onChange={value => setValues(old => ({ ...old, [f.key]: value === 'Choose option' ? '' : value }))}/> :
@@ -151,10 +190,13 @@ function TypeForm({ initial, lookups, close, saved }: {
     if (data.steps.some(s => !s.targets.length) || !choices.length) {
       toast.error('Every level needs at least one valid reviewer or reviewer role.'); return;
     }
+    const invalidOptions=data.fields.find(f=>['select','multi_select'].includes(f.type)&&(!f.options?.length||f.options.some(o=>!o.trim())||new Set(f.options.map(o=>o.trim().toLowerCase())).size!==f.options.length));
+    if(invalidOptions){toast.error('Add unique, non-empty options for '+invalidOptions.label+'.');return;}
+    const normalized={...data,fields:data.fields.map(f=>({...f,options:f.options?.map(o=>o.trim())}))};
     setBusy(true);
     try {
-      if (initial) await approvalsApi.updateType(initial.id, data);
-      else await approvalsApi.createType(data);
+      if (initial) await approvalsApi.updateType(initial.id, normalized);
+      else await approvalsApi.createType(normalized);
       toast.success(initial ? 'New workflow version published.' : 'Request type created.');
       close(); await saved();
     } catch (e) { toast.error(message(e)); }
@@ -179,7 +221,7 @@ function TypeForm({ initial, lookups, close, saved }: {
     </div>
     <div className="ap-live-section"><div className="ap-live-section-heading"><h3>Custom form fields</h3>
       <Button disabled={data.fields.length >= 20} onClick={() => setData(old => ({ ...old, fields: [...old.fields, {
-        key: 'field_' + (old.fields.length + 1), label: 'New field', type: 'text', required: false
+        key: 'field_' + (Array.from({length:21},(_,i)=>i+1).find(i=>!old.fields.some(f=>f.key==='field_'+i))??Date.now()), label: 'New field', type: 'text', required: false
       }] }))}>Add field</Button></div>
       {data.fields.length === 0 && <p>Requests will include title, branch and justification by default.</p>}
       {data.fields.map((f, index) => <div className="ap-live-config-row" key={index}>
@@ -189,11 +231,9 @@ function TypeForm({ initial, lookups, close, saved }: {
           <FieldRow label="Label"><Input value={f.label} maxLength={100} onChange={e => updateField(index, { label: e.target.value })}/></FieldRow>
           <FieldRow label="Type"><Select label="Field type" value={f.type} options={fieldTypes}
             onChange={value => updateField(index, { type: value as ApprovalField['type'],
-              options: value === 'select' || value === 'multi_select' ? (f.options?.length ? f.options : ['Option 1']) : undefined })}/></FieldRow>
+              options: value === 'select' || value === 'multi_select' ? (f.options ?? []) : undefined })}/></FieldRow>
         </div>
-        {['select','multi_select'].includes(f.type) && <FieldRow label="Options (comma-separated)">
-          <Input value={f.options?.join(', ') ?? ''} onChange={e => updateField(index, { options: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })}/>
-        </FieldRow>}
+        {['select','multi_select'].includes(f.type) && <OptionEditor options={f.options??[]} change={options=>updateField(index,{options})}/>}
         <div className="ap-live-row-actions"><label className="ap-live-option"><Checkbox checked={f.required}
           onChange={e => updateField(index, { required: e.target.checked })}/>Required</label>
           <Button onClick={() => setData(old => ({ ...old, fields: old.fields.filter((_, i) => i !== index) }))}>Remove</Button></div>
@@ -262,7 +302,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
     </div>
     <div className="ap-live-section"><h3>Business justification</h3><p>{item.reason}</p>
       {item.fields.length > 0 && <div className="ap-live-summary">{item.fields.map(f => <div key={f.key}><span>{f.label}</span>
-        <strong>{Array.isArray(item.values[f.key]) ? (item.values[f.key] as string[]).join(', ') : item.values[f.key] || '—'}</strong></div>)}</div>}</div>
+        {f.type==='image'?<div className="ap-image-grid">{(item.images??[]).filter(i=>i.fieldKey===f.key).map(i=><div className="ap-image-tile" key={i.id}><a href={approvalImageUrl(item.id,i.id)} target="_blank" rel="noopener noreferrer"><img src={approvalImageUrl(item.id,i.id)} alt={i.filename} loading="lazy"/></a><span>{i.filename}</span><a href={approvalImageUrl(item.id,i.id)+'?download=1'}>Download</a></div>)}{!(item.images??[]).some(i=>i.fieldKey===f.key)&&'—'}</div>:<strong>{Array.isArray(item.values[f.key]) ? (item.values[f.key] as string[]).join(', ') : item.values[f.key] || '—'}</strong>}</div>)}</div>}</div>
     <div className="ap-live-section"><h3>Approval levels and decisions</h3>{item.steps.map((s,index) =>
       <div key={index} className="ap-live-level"><strong>Level {index + 1} · {s.mode === 'ANY' ? 'Any one approves' : 'All approve'}</strong>
         {item.reviews.filter(r => r.step === index).map(r =>
@@ -343,6 +383,7 @@ export default function ApprovalsLive() {
         icon={<ArrowDownToLine size={16}/>} onClick={() => void exportCsv()}>{exporting ? 'Exporting...' : 'Export CSV'}</Button>}
         {user.role.permissions.includes('approvals.request') && <Button variant="primary" icon={<Plus size={17}/>}
           disabled={!types.some(t => t.active)} onClick={() => setCreate(true)}>New request</Button>}</>}/>
+    {!loading&&!error&&lookups&&user.role.permissions.includes('approvals.request')&&!types.some(t=>t.active)&&<div className="ap-no-types" role="status"><Info size={18}/><div><strong>No active request types available</strong><p>{lookups.canConfigure?'Create or activate a request type before submitting a new request.':'Contact your administrator to configure a request type before submitting a new request.'}</p></div></div>}
     {error && <Card className="ap-live-error"><p>{error}</p><Button onClick={() => void reload()}>Retry</Button></Card>}
     <div className="ap-summary">
       <Card className="ap-stat"><div><span>Awaiting my approval</span><i className="ap-stat-icon amber"><Clock3 size={19}/></i></div><strong>{mine}</strong><small>Actionable in loaded records</small></Card>
