@@ -249,7 +249,7 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
   try {
     await db.$transaction(async tx => {
       const before = await tx.department.findUnique({
-        where: { id: key.data }, include: { _count: { select: { users: true } } }
+        where: { id: key.data }, include: { _count: { select: { users: true, resources: true, outgoingTransfers: true, incomingTransfers: true } } }
       });
       if (!before) throw Error('DEPARTMENT_NOT_FOUND');
       const branch = await tx.branch.findUnique({ where: { id: input.data.branchId } });
