@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, Boxes, Menu, Moon, Sun, ArrowUpRight } from 'lucide-react';
 import { modules, moduleGroups, moduleFromHash } from './modules';
-import { Badge, Card, EmptyState, PageHeader, SectionTabs, SearchInput } from './components/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs, SearchInput } from './components/ui';
 import OverviewPage from './pages/OverviewPage';
 import ResourcesPage from './pages/ResourcesPage';
 import AssignmentsPage from './pages/AssignmentsPage';
@@ -40,15 +40,32 @@ function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarSearch, setSidebarSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const permittedModules = useMemo(() => modules.filter(item => canOpenModule(item.id, user.role.permissions)), [user.role.permissions]);
+  const permittedModules = useMemo(() => modules.filter(item => canOpenModule(item.id, user.role.permissions, user.role.key)), [user.role.permissions, user.role.key]);
   const current = permittedModules.find((item) => item.id === currentId) ?? permittedModules[0];
   const filteredModules = useMemo(() => permittedModules.filter((item) => item.label.toLowerCase().includes(sidebarSearch.trim().toLowerCase())), [permittedModules, sidebarSearch]);
 
   useEffect(() => {
-    const update = () => setCurrentId(moduleFromHash().id);
+    const update = () => {
+      const requested = moduleFromHash().id;
+      const allowed = permittedModules.find(item => item.id === requested) ?? permittedModules[0];
+      if (allowed && window.location.hash !== '#' + allowed.id) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search + '#' + allowed.id);
+      }
+      setCurrentId(allowed?.id ?? requested);
+    };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
-  }, []);
+  }, [permittedModules]);
+  // Normalize missing, unknown or forbidden hashes to the first authorized module.
+  // The rendered module is already resolved from permittedModules, before this effect.
+  useEffect(() => {
+    if (!current) return;
+    const hash = window.location.hash.replace(/^#\/?/, '');
+    if (hash !== current.id) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#' + current.id);
+      setCurrentId(current.id);
+    }
+  }, [current, currentId]);
   function navigate(id: string) {
     if (!permittedModules.some(item => item.id === id)) return;
     window.location.hash = id;
@@ -62,7 +79,18 @@ function AppShell() {
     try { localStorage.setItem('gspace-theme', next); } catch { /* storage may be disabled */ }
   }
 
-  return <div className={`app ${theme}`}>
+  if (!current) return <div className="app dark auth-shell">
+    <main className="auth-card">
+      <h1>No modules assigned</h1>
+      <p className="auth-lead">Contact your administrator to request workspace access.</p>
+      <Button onClick={() => setProfileOpen(true)}>My profile and security</Button>
+      <Button onClick={() => { void signOut().catch(() => toast.error('Could not sign out. Please try again.')); }}>Sign out</Button>
+    </main>
+    {profileOpen && <AccountSecurityDialog close={() => setProfileOpen(false)}/>}
+    <ToastViewport/>
+  </div>;
+
+  return <div className={`app ${theme}${current.id==='administration'?' admin-scroll-shell':''}`}>
     {menuOpen && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
     <aside className={`sidebar ${menuOpen ? 'opened' : ''}`} aria-label="Application sidebar">
       <div className="brand"><div className="brand-mark"><Boxes size={22}/></div><div><strong>GSpace</strong><small>ENTERPRISE HUB</small></div></div>

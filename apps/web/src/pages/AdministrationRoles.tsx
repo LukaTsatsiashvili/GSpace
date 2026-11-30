@@ -1,3 +1,4 @@
+import { lockBodyScroll } from '../components/body-scroll-lock';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Plus, ShieldCheck, X } from 'lucide-react';
 import { Button, Checkbox, Input, SearchInput, Textarea } from '../components/ui';
@@ -29,13 +30,12 @@ function Dialog({ title, description, close, children, footer }: {
   title: string; description: string; close: () => void; children: ReactNode; footer: ReactNode
 }) {
   useEffect(() => {
-    const old = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock=lockBodyScroll();
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('.ui-select-options')) close();
     };
     document.addEventListener('keydown', handler);
-    return () => { document.removeEventListener('keydown', handler); document.body.style.overflow = old; };
+    return () => { document.removeEventListener('keydown', handler); unlock(); };
   }, [close]);
   return <div className="am-overlay am-center" onMouseDown={close}>
     <section className="am-modal am-form-modal am-role-modal" role="dialog" aria-modal="true"
@@ -51,7 +51,7 @@ function Dialog({ title, description, close, children, footer }: {
 function Editor({ role, permissions, canManage, onClose, onSaved }: {
   role: RoleRecord | null; permissions: PermissionRecord[]; canManage: boolean; onClose: () => void; onSaved: () => void
 }) {
-  const readOnly = !canManage || !!role?.protected || role?.code === 'SYSTEM_ADMIN' || (role !== null && !role.active);
+  const readOnly = !canManage || !!role?.protected || ['SYSTEM_ADMIN','DEPARTMENT_LEAD'].includes(role?.code??'') || (role !== null && !role.active);
   const [name, setName] = useState(role?.name ?? '');
   const [code, setCode] = useState(role?.code ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
@@ -171,7 +171,7 @@ export default function AdministrationRoles() {
           </div>
           <p>{role.description}</p>
           <div className="am-role-bottom"><span>{role.userCount} user{role.userCount===1?'':'s'} · {role.permissions.length} permissions</span>
-            <Button onClick={()=>setEditor(role)}>{role.protected || !canManage ? 'View role' : 'Edit role'}</Button></div>
+            <Button onClick={()=>setEditor(role)}>{role.protected || role.code==='DEPARTMENT_LEAD' || !canManage ? 'View role' : 'Edit role'}</Button></div>
         </div>)}
       </div>}
     {!loading && !visible.length && <div className="am-empty">No roles match your search.</div>}
