@@ -33,15 +33,14 @@
 .iv-table .iv-muted-cell{color:var(--muted);font-size:11px}
 .iv-table .iv-unit{color:var(--muted);font-weight:500}
 .iv-table .iv-quantity{font-variant-numeric:tabular-nums;white-space:nowrap}
-.iv-table .iv-low-quantity{color:var(--iv-stock-warning)}
+.iv-table .iv-low-quantity{color:var(--status-warning-fg)}
 .iv-table .iv-zero-quantity{color:var(--danger)}
 .iv-table .iv-unit{overflow-wrap:anywhere}
-.iv-page{--iv-stock-warning:#a56712;--iv-stock-warning-bg:rgba(217,140,24,.12)}
 .iv-availability.empty{color:var(--danger);background:color-mix(in srgb,var(--danger) 14%,var(--surface))}
 .iv-table .iv-row-icon{color:var(--muted);text-align:center}
 .iv-availability{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border-radius:7px;white-space:nowrap;font-size:10px;font-weight:800;line-height:1.2}
 .iv-availability .iv-dot,.iv-availability>i{display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
-.iv-availability.low{color:var(--iv-stock-warning);background:var(--iv-stock-warning-bg)}
+.iv-availability.low{color:var(--status-warning-fg);background:var(--status-warning-bg)}
 .iv-availability.ok{color:var(--status-success-fg);background:var(--status-success-bg)}
 .iv-catalog-footer{padding:15px 19px;border-top:1px solid var(--border);color:var(--muted);font-size:11px}
 .iv-page-note{display:flex;align-items:center;gap:9px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin:15px 0}

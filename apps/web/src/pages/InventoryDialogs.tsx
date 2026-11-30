@@ -61,8 +61,8 @@ export function InventoryActionDialog({mode,data,initial,close,saved}:{mode:Dial
  const minimumHelp=<small className="iv-field-help">Below this quantity, stock is marked Low stock. Enter 0 to disable the minimum threshold; zero stock is still Out of stock.</small>;
  function validate(){
   if(mode==='location')return !branchId||!name.trim()||(data.departmentLead&&!departmentId)?'Select the branch, required department and location name.':'';
-  if(mode==='stock')return !locationId||!name.trim()||!category.trim()||!validMeasurementUnit(unit)||!validNumber?'Complete all fields and enter a nonnegative whole-number minimum.':'';
-  if(mode==='unit')return !item||!validMeasurementUnit(unit)||unit===item.unit||!notes.trim()?'Select a different valid unit and enter a correction reason.':'';
+  if(mode==='stock'){if(!locationId||!name.trim()||!category.trim())return 'Complete the required stock fields.';if(!validMeasurementUnit(unit))return 'Select a measurement unit or enter a custom unit without digits.';return validNumber?'':'Enter a nonnegative whole-number minimum.';}
+  if(mode==='unit'){if(!item)return 'Select a stock item.';if(!validMeasurementUnit(unit))return 'Choose a valid measurement unit without digits.';if(unit===item.unit)return 'Choose a different unit.';return notes.trim()?'':'A correction reason is required.';}
   if(!item||!validNumber)return 'Select a stock item and enter a valid whole-number quantity.';
   if(mode==='minimum')return '';
   if((mode!=='CORRECT'&&n===0)||next<0||next>1000000000||next===item.onHand)return 'Enter a quantity that changes stock without exceeding available stock or the quantity limit.';
