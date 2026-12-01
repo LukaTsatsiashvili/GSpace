@@ -52,7 +52,7 @@ router.get('/lookups',run(async(_req,res)=>{
  res.json({branches,assets,people,departments,departmentIds:departmentManager(a)?a.leadDepartmentIds:[],canManage:manage(a),canDirect:manage(a)&&backOffice(a),canExport:a.permissions.includes('reports.export'),ownBranchId:a.branchId,global:central(a)});
 }));
 router.get('/',run(async(_req,res)=>{const a=principal(res);const rows=await db.branchTransfer.findMany({where:scope(a),include,orderBy:{createdAt:'desc'},take:200});res.json({transfers:rows.map(t=>serialize(t,a))});}));
-router.get('/:key',run(async(req,res)=>{const a=principal(res);const row=await db.branchTransfer.findFirst({where:{id:id.parse(req.params.key),...scope(a)},include});check(row,'Transfer not found',404);res.json({transfer:serialize(row,a)});}));
+router.get('/:key',run(async(req,res)=>{const a=principal(res);const row=await db.branchTransfer.findFirst({where:{id:id.parse(req.params.key),...scope(a)},include});if(!row)throw new Conflict(404,'Transfer not found');res.json({transfer:serialize(row,a)});}));
 router.post('/',run(async(req,res)=>{
  const a=principal(res);check(manage(a),'Transfer permission required',403);
  const v=z.object({sourceId:id,destinationId:id,sourceDepartmentId:id.nullable().default(null),destinationDepartmentId:id.nullable().default(null),recipientId:id,resourceIds:z.array(id).min(1).max(25),route:z.enum(['Manager approval','Direct dispatch']),reason:z.string().trim().min(1).max(2000)}).strict().parse(req.body);
