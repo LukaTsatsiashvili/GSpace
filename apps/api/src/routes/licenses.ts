@@ -6,8 +6,7 @@ import { principal, requireAuth, type AuthPrincipal } from '../security/auth.js'
 import { departmentManager, departmentIds } from '../security/department-scope.js';
 const router=Router();
 const central=(a:AuthPrincipal)=>['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(a.roleKey);
-const scope=(a:AuthPrincipal):Prisma.DigitalLicenseWhereInput=>central(a)?{}:departmentManager(a)?{branchId:a.branchId,departmentId:{in:departmentIds(a)}}:{branchId:a.branchId};
-const activeScope=(a:AuthPrincipal):Prisma.DigitalLicenseWhereInput=>({...scope(a),branch:{active:true},OR:[{departmentId:null},{department:{active:true}}]});
+const scope=(a:AuthPrincipal):Prisma.DigitalLicenseWhereInput=>central(a)?{}:departmentManager(a)?{branchId:a.branchId,departmentId:{in:departmentIds(a)},department:{branchId:a.branchId}}:{branchId:a.branchId};
 class LicenseError extends Error{constructor(public status:number,message:string){super(message);}}
 function check(ok:unknown,message:string,status=409):asserts ok{if(!ok)throw new LicenseError(status,message);}
 const run=(fn:(req:Request,res:Response)=>Promise<void>)=>(req:Request,res:Response,next:NextFunction)=>{void fn(req,res).catch(e=>{if(e instanceof LicenseError)res.status(e.status).json({error:{message:e.message}});else if(e instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2003','P2034'].includes(e.code))res.status(409).json({error:{message:'Concurrent change or duplicate seat. Refresh and retry.'}});else next(e);});};

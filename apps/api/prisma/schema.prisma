@@ -74,6 +74,7 @@ model Department {
   lead      User?     @relation("DepartmentLead", fields: [leadUserId], references: [id], onDelete: SetNull)
   branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
   users     User[]
+  licenses DigitalLicense[]
   inventoryLocations InventoryLocation[]
   resources Resource[]
   outgoingTransfers BranchTransfer[] @relation("TransferSourceDepartment")
