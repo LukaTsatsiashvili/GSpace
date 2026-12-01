@@ -18,7 +18,7 @@ GSpace is an internal enterprise resource-management application. This repositor
 5. Run `npm run dev` to start the web and API development servers.
 6. Open `http://localhost:5173` (API health: `http://localhost:4000/api/health`).
 
-**Implementation status:** Authentication, Administration Users/Roles/Organization, Resources, Assignments, Requests & Approvals, Transfers, Inventory and Licenses & Subscriptions are connected to PostgreSQL. This feature branch adds Maintenance integration for staging review; other modules still display illustrative data. The application is **not yet production-ready**; functionality, backups, notifications, remaining modules and security hardening are being completed incrementally.
+**Implementation status:** Authentication, Administration Users/Roles/Organization, Resources, Assignments, Requests & Approvals, Transfers, Inventory, Licenses & Subscriptions, Maintenance, Audit & Diagnostics and Overview are connected to PostgreSQL. Administration Settings, Finance & Costs and Reports & Analytics remain UI previews. Notifications and production hardening are pending. The application is **not yet production-ready**.
 
 ## Repository layout
 
@@ -41,3 +41,5 @@ Approval workflow implementation and limitations: [docs/APPROVALS.md](docs/APPRO
 Inventory implementation and limitations: [docs/INVENTORY.md](docs/INVENTORY.md).
 
 Audit and diagnostics implementation and limitations: [docs/AUDIT_DIAGNOSTICS.md](docs/AUDIT_DIAGNOSTICS.md).
+
+Overview implementation and limitations: [docs/OVERVIEW.md](docs/OVERVIEW.md).

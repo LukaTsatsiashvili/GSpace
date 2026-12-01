@@ -102,7 +102,7 @@ function AppShell() {
         })}
         {!filteredModules.length && <p className="sidebar-no-results">No matching modules</p>}
       </nav>
-      <div className="sidebar-note"><strong>Development build</strong><p>Administration, Resources, Assignments and Approvals use real data. Other modules remain UI previews.</p></div>
+      <div className="sidebar-note"><strong>Development build</strong><p>Operational modules and Overview use real data. Finance, Reports and Settings remain UI previews.</p></div>
     </aside>
     <div className="main-area">
       <header className="topbar"><div className="breadcrumbs"><button className="mobile-menu icon-action" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={20}/></button><span>Workspace</span><span className="breadcrumb-chevron">›</span><strong>{current.label}</strong></div><div className="top-actions">
