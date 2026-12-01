@@ -1,4 +1,4 @@
-
+BEGIN;
 CREATE TABLE "MaintenanceSchedule" (
  "id" TEXT PRIMARY KEY, "resourceId" TEXT NOT NULL REFERENCES "Resource"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
  "task" TEXT NOT NULL, "frequency" TEXT NOT NULL, "customDays" INTEGER, "nextDue" TIMESTAMP(3) NOT NULL,
@@ -45,7 +45,7 @@ BEGIN
   END IF;
  END IF;
  RETURN NEW;
-END; $;
+END; $$;
 CREATE TRIGGER maintenance_resource_guard BEFORE UPDATE ON "Resource" FOR EACH ROW EXECUTE FUNCTION gspace_maintenance_resource_guard();
 CREATE FUNCTION gspace_maintenance_custody_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE rid TEXT;
@@ -57,7 +57,7 @@ BEGIN
  END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
-END; $;
+END; $$;
 CREATE TRIGGER maintenance_custody_guard BEFORE INSERT OR UPDATE OR DELETE ON "AssignmentItem" FOR EACH ROW EXECUTE FUNCTION gspace_maintenance_custody_guard();
 
 -- Preserve physical custody and organizational scope while an incident is active.
@@ -86,3 +86,4 @@ BEGIN
  RETURN NEW;
 END; $$;
 CREATE TRIGGER maintenance_branch_guard BEFORE UPDATE ON "Branch" FOR EACH ROW EXECUTE FUNCTION gspace_maintenance_branch_guard();
+COMMIT;
