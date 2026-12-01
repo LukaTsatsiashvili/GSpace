@@ -51,6 +51,7 @@ model Branch {
   active      Boolean      @default(true)
   users       User[]
   departments Department[]
+  inventoryLocations InventoryLocation[]
   resources   Resource[]
   transfersOut BranchTransfer[] @relation("TransferSource")
   transfersIn BranchTransfer[] @relation("TransferDestination")
@@ -72,6 +73,7 @@ model Department {
   lead      User?     @relation("DepartmentLead", fields: [leadUserId], references: [id], onDelete: SetNull)
   branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
   users     User[]
+  inventoryLocations InventoryLocation[]
   resources Resource[]
   outgoingTransfers BranchTransfer[] @relation("TransferSourceDepartment")
   incomingTransfers BranchTransfer[] @relation("TransferDestinationDepartment")
@@ -542,4 +544,53 @@ model ApprovalImage {
   active Boolean @default(true)
   createdAt DateTime @default(now())
   @@index([requestId,active])
+}
+
+model InventoryLocation {
+  id String @id @default(uuid())
+  name String
+  notes String @default("")
+  branchId String
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  departmentId String?
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  items InventoryStock[]
+  createdAt DateTime @default(now())
+  @@index([branchId, departmentId])
+}
+
+model InventoryStock {
+  id String @id @default(uuid())
+  number Int @unique @default(autoincrement())
+  locationId String
+  location InventoryLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  name String
+  category String
+  unit String
+  onHand Int @default(0)
+  minimum Int @default(0)
+  movements InventoryMovement[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([locationId, name, unit])
+  @@index([locationId, category])
+}
+
+model InventoryMovement {
+  id String @id @default(uuid())
+  stockId String
+  stock InventoryStock @relation(fields: [stockId], references: [id], onDelete: Restrict)
+  action String
+  quantity Int
+  unit String
+  before Int
+  after Int
+  actorId String
+  actorName String
+  recipientId String?
+  recipientName String?
+  reason String
+  createdAt DateTime @default(now())
+  @@index([stockId, createdAt])
+  @@index([createdAt])
 }

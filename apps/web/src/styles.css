@@ -69,3 +69,6 @@
 .admin-scroll-shell>.main-area>.topbar{flex:none}
 .admin-scroll-shell>.main-area>.content{flex:1;min-height:0;min-width:0;width:100%;margin:0 auto;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
 .admin-scroll-shell:has(.am-overlay)>.main-area>.content,.admin-scroll-shell:has(.am-notice-layer)>.main-area>.content{overflow-y:hidden}
+
+/* Shared compact icon-only action: retains Button theme, focus and disabled styling. */
+.ui-button-icon-only{width:38px;min-width:38px;height:38px;padding:0;flex:none}
