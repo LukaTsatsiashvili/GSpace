@@ -49,6 +49,41 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const directoryData = await directory.json() as { users: unknown[] };
     assert.equal(directoryData.users.length, 1);
 
+
+    // Audit MVP: live canonical rows, safe projection, permissions and exports.
+    assert.equal((await fetch(base+'/api/v1/audit/events?category=business')).status,401);
+    const auditHeaders={cookie:both};
+    const auditFixture=await db.securityAuditEvent.create({data:{
+      action:'RESOURCE_UPDATED',success:true,subjectHash:'private-audit-subject-fixture',
+      details:JSON.stringify({assetCode:'AST-AUDIT-FIXTURE',before:{condition:'Good',purchasePrice:1200,password:'private-audit-password-fixture'},after:{condition:'Damaged',purchasePrice:1500},token:'private-audit-token-fixture'})
+    }});
+    const auditList=await fetch(base+'/api/v1/audit/events?category=business&search=AST-AUDIT-FIXTURE&limit=1', {headers:auditHeaders});
+    assert.equal(auditList.status,200);
+    const auditBody=await auditList.json() as {rows:{id:string;entity:string}[];total:number};
+    assert.equal(auditBody.total,1);
+    assert.equal(auditBody.rows[0].id,auditFixture.id);
+    assert.equal(auditBody.rows[0].entity,'AST-AUDIT-FIXTURE');
+    const auditDetail=await fetch(base+'/api/v1/audit/events/'+auditFixture.id+'?category=business',{headers:auditHeaders});
+    assert.equal(auditDetail.status,200);
+    const auditDetailText=await auditDetail.text();
+    assert.match(auditDetailText,/"condition":"Good"/);
+    assert.match(auditDetailText,/"condition":"Damaged"/);
+    assert.doesNotMatch(auditDetailText,/private-audit-|purchasePrice/);
+    assert.equal((await fetch(base+'/api/v1/audit/events/'+auditFixture.id+'?category=security',{headers:auditHeaders})).status,404);
+    assert.equal((await fetch(base+'/api/v1/audit/events?category=business&limit=101',{headers:auditHeaders})).status,400);
+    const auditExport=await fetch(base+'/api/v1/audit/export',{method:'POST',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({category:'business',id:auditFixture.id})});
+    assert.equal(auditExport.status,200);
+    assert.match(await auditExport.text(),/AST-AUDIT-FIXTURE/);
+    assert.ok(await db.securityAuditEvent.count({where:{action:'AUDIT_EXPORTED'}}));
+    const diagnosticFixture=await db.diagnosticEvent.create({data:{requestId:'audit-fixture-request',service:'API',operation:'GET /api/v1/resources',errorCode:'HTTP_500',severity:'Critical',statusCode:500,durationMs:10}});
+    const diagnosticList=await fetch(base+'/api/v1/audit/events?category=diagnostics&search=audit-fixture-request',{headers:auditHeaders});
+    assert.equal(diagnosticList.status,200);
+    const diagnosticBody=await diagnosticList.json() as {rows:{id:string}[]};
+    assert.equal(diagnosticBody.rows[0].id,diagnosticFixture.id);
+    assert.equal((await fetch(base+'/api/v1/audit/health',{headers:auditHeaders})).status,200);
+    assert.equal((await fetch(base+'/api/v1/audit/retention',{headers:auditHeaders})).status,200);
+    assert.equal((await fetch(base+'/api/v1/audit/options?category=business',{headers:auditHeaders})).status,200);
+
     const roles = await fetch(base + '/api/v1/admin/roles', { headers: { cookie: both } });
     assert.equal(roles.status, 200);
     const roleData = await roles.json() as { roles: { id: string; code: string; protected: boolean }[] };
@@ -519,6 +554,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const managerSessionCookie = managerLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(managerSessionCookie);
     const managerCookies = csrfCookie + '; ' + managerSessionCookie;
+    assert.equal((await fetch(base+'/api/v1/audit/events?category=business',{headers:{cookie:managerCookies}})).status,403);
+    assert.equal((await fetch(base+'/api/v1/audit/health',{headers:{cookie:managerCookies}})).status,403);
     const managerLookups = await fetch(base + '/api/v1/assignments/lookups', {
       headers: { cookie: managerCookies }
     });

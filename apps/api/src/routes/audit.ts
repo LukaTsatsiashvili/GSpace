@@ -137,7 +137,8 @@ router.get('/events/:id',wrap(async(req,res)=>{
   if(!result.rows.length){res.status(404).json({error:{message:'Event not found'}});return;}
   if(category==='diagnostics'){res.json({event:result.rows[0]});return;}
   const [r]=await db.$queryRaw<{module:string;action:string;beforeData:unknown;afterData:unknown;payload:unknown}[]>(Prisma.sql`SELECT "module","action","beforeData","afterData","payload" FROM "AuditRead" WHERE "id"=${id} AND "category"=${category}`);
-  res.json({event:result.rows[0],before:snapshot(r?.beforeData,r?.module,r?.action),after:snapshot(r?.afterData,r?.module,r?.action),context:safeSnapshot(r?.payload)});
+  if(!r){res.status(404).json({error:{message:'Event not found'}});return;}
+  res.json({event:result.rows[0],before:snapshot(r.beforeData,r.module,r.action),after:snapshot(r.afterData,r.module,r.action),context:safeSnapshot(r.payload)});
 }));
 const cell=(value:unknown)=>{let s=String(value??'');if(/^[\s]*[=+\-@]|^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 router.post('/export',wrap(async(req,res)=>{
@@ -146,8 +147,8 @@ router.post('/export',wrap(async(req,res)=>{
   const {rows,total}=await list(f,1001);
   if(total>1000){res.status(400).json({error:{message:'Narrow your filters to 1000 events or fewer before exporting'}});return;}
   if(!rows.length){res.status(400).json({error:{message:'No matching events to export'}});return;}
-  const values=rows.map(r=>'statusCode' in r?[r.id,new Date(r.timestamp).toISOString(),r.service,r.operation,r.errorCode,r.severity,r.statusCode,r.durationMs,r.requestId]:
-    [r.id,new Date(r.timestamp).toISOString(),r.actor,r.module,r.action,r.entity,r.entityId,r.branch,r.result,r.severity]);
+  const values=rows.map(r=>'statusCode' in r?[r.id,r.timestamp.toISOString(),r.service,r.operation,r.errorCode,r.severity,r.statusCode,r.durationMs,r.requestId]:
+    [r.id,r.timestamp.toISOString(),r.actor,r.module,r.action,r.entity,r.entityId,r.branch,r.result,r.severity]);
   const header=f.category==='diagnostics'?['ID','Timestamp UTC','Service','Operation','Code','Severity','HTTP status','Duration ms','Request ID']:
     ['ID','Timestamp UTC','Actor','Module','Action','Entity','Entity ID','Recorded branch (current label)','Result','Severity'];
   await db.securityAuditEvent.create({data:{action:'AUDIT_EXPORTED',success:true,actorUserId:a.userId,details:JSON.stringify({category:f.category,count:rows.length})}});

@@ -39,3 +39,5 @@ See [docs/AUTH_FOUNDATION.md](docs/AUTH_FOUNDATION.md) for secure local initiali
 Approval workflow implementation and limitations: [docs/APPROVALS.md](docs/APPROVALS.md).
 
 Inventory implementation and limitations: [docs/INVENTORY.md](docs/INVENTORY.md).
+
+Audit and diagnostics implementation and limitations: [docs/AUDIT_DIAGNOSTICS.md](docs/AUDIT_DIAGNOSTICS.md).

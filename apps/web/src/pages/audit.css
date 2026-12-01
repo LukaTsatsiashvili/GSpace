@@ -149,3 +149,5 @@
  .ad-summary-grid>div{padding:9px}
  .ad-dialog-footer .ui-button{flex:1}
 }
+
+.ad-live-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.ad-live-pagination>div{display:flex;align-items:center;gap:10px}.ad-table td{overflow-wrap:anywhere}.ad-change-card strong{overflow-wrap:anywhere}
