@@ -15,6 +15,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
   try {
     const unauth = await fetch(base + '/api/v1/auth/me');
     assert.equal(unauth.status, 401);
+    assert.equal((await fetch(base+'/api/v1/overview')).status,401);
 
     const csrfResponse = await fetch(base + '/api/v1/auth/csrf');
     assert.equal(csrfResponse.status, 200);
@@ -43,6 +44,16 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const data = await me.json() as { user: { role: { key: string; permissions: string[] } } };
     assert.equal(data.user.role.key, 'SYSTEM_ADMIN');
     assert.ok(data.user.role.permissions.includes('users.manage'));
+    const overview=await fetch(base+'/api/v1/overview',{headers:{cookie:both}});
+    assert.equal(overview.status,200);
+    const dashboard=await overview.json() as {counts:{total:number;assigned:number;available:number};trend:{month:string;value:number}[];assets:{status:string}[];activity:unknown[]};
+    assert.equal(dashboard.counts.total,await db.resource.count());
+    assert.equal(dashboard.counts.assigned,await db.resource.count({where:{status:'ASSIGNED'}}));
+    assert.equal(dashboard.counts.available,await db.resource.count({where:{status:'AVAILABLE'}}));
+    assert.equal(dashboard.trend.length,12);
+    assert.ok(dashboard.assets.length<=8);
+    assert.ok(Array.isArray(dashboard.activity));
+    assert.equal((await fetch(base+'/api/v1/overview?status=INVALID',{headers:{cookie:both}})).status,400);
 
     const directory = await fetch(base + '/api/v1/admin/users', { headers: { cookie: both } });
     assert.equal(directory.status, 200);
@@ -556,6 +567,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const managerCookies = csrfCookie + '; ' + managerSessionCookie;
     assert.equal((await fetch(base+'/api/v1/audit/events?category=business',{headers:{cookie:managerCookies}})).status,403);
     assert.equal((await fetch(base+'/api/v1/audit/health',{headers:{cookie:managerCookies}})).status,403);
+    assert.equal((await fetch(base+'/api/v1/overview',{headers:{cookie:managerCookies}})).status,403);
     const managerLookups = await fetch(base + '/api/v1/assignments/lookups', {
       headers: { cookie: managerCookies }
     });
