@@ -1202,6 +1202,35 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(await db.inventoryMovement.count({where:{stockId:inventoryStockId,unit:'roll'}}),1);
     const oldUnitExport=await inventoryWrite('/export',both,{type:'history',ids:[ledger[0].id]});
     assert.equal(oldUnitExport.status,200);assert.match(await oldUnitExport.text(),/"rolls"/);
+
+    // Digital licenses: authenticated persistence, scope, capacity, release and audit.
+    const licenseWrite=(path:string,cookies:string,body:object)=>fetch(base+'/api/v1/licenses'+path,{method:'POST',headers:{cookie:cookies,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify(body)});
+    const licenseBody={name:'Integration software',vendor:'Vendor',edition:'Business',model:'Individual',total:1,amount:'12.50',currency:'GEL',billing:'Yearly',start:'2020-01-01',renewal:'2099-01-01',autoRenew:false,branchId:headOfficeRecord.id,departmentId:leadTestDepartmentId,ownerId:ownDeptEmployee.id};
+    assert.equal((await fetch(base+'/api/v1/licenses')).status,401);
+    assert.equal((await licenseWrite('/',destinationCookies,licenseBody)).status,403);
+    assert.equal((await licenseWrite('/',both,{...licenseBody,total:2})).status,400);
+    assert.equal((await licenseWrite('/',both,{...licenseBody,ownerId:leadOtherEmployee.id})).status,400);
+    const newLicense=await licenseWrite('/',both,licenseBody);assert.equal(newLicense.status,201);
+    const licenseId=(await newLicense.json() as {id:string}).id;
+    const licensePath='/'+licenseId;
+    assert.equal((await licenseWrite(licensePath+'/seats',both,{targetId:leadOtherEmployee.id})).status,400);
+    const licenseRace=await Promise.all([licenseWrite(licensePath+'/seats',both,{targetId:ownDeptEmployee.id}),licenseWrite(licensePath+'/seats',both,{targetId:ownDeptEmployee.id})]);
+    assert.deepEqual(licenseRace.map(r=>r.status).sort(),[201,409]);
+    const licenseSeat=await db.licenseSeat.findFirstOrThrow({where:{licenseId,releasedAt:null}});
+    assert.equal((await licenseWrite(licensePath+'/seats',both,{targetId:ownDeptEmployee.id})).status,409);
+    assert.equal((await licenseWrite(licensePath+'/seats/'+licenseSeat.id+'/release',both,{reason:'Seat returned'})).status,200);
+    assert.equal((await licenseWrite(licensePath+'/seats/'+licenseSeat.id+'/release',both,{reason:'Repeat'})).status,404);
+    assert.equal((await licenseWrite(licensePath+'/seats',both,{targetId:ownDeptEmployee.id})).status,201);
+    assert.equal(await db.licenseSeat.count({where:{licenseId,releasedAt:null}}),1);
+    const licenseList=await fetch(base+'/api/v1/licenses',{headers:{cookie:both}});assert.equal(licenseList.status,200);
+    const licenseRows=await licenseList.json() as {licenses:{id:string;assigned:number;updated:string}[]};
+    const savedLicense=licenseRows.licenses.find(l=>l.id===licenseId);assert.ok(savedLicense);assert.equal(savedLicense.assigned,1);
+    const settings={name:'Integration software',vendor:'Vendor',edition:'Business',total:1,amount:'12.50',currency:'GEL',billing:'Yearly',renewal:'2099-02-01',autoRenew:true,ownerId:ownDeptEmployee.id,expectedUpdated:savedLicense.updated};
+    assert.equal((await licenseWrite(licensePath+'/settings',both,{...settings,expectedUpdated:'2020-01-01T00:00:00.000Z'})).status,409);
+    assert.equal((await licenseWrite(licensePath+'/settings',both,settings)).status,200);
+    const licenseExport=await licenseWrite('/export',both,{ids:[licenseId]});assert.equal(licenseExport.status,200);assert.match(await licenseExport.text(),/Integration software/);
+    assert.equal(await db.securityAuditEvent.count({where:{action:'LICENSE_SEAT_ASSIGNED'}}),2);
+
     const removeLead=await orgWrite('/departments/'+leadTestDepartmentId,'PATCH',{name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:null,active:true});
     assert.equal(removeLead.status,200);
     assert.equal((await fetch(base+'/api/v1/auth/me',{headers:{cookie:leadCookies}})).status,401);

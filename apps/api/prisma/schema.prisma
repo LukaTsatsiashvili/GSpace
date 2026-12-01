@@ -51,6 +51,7 @@ model Branch {
   active      Boolean      @default(true)
   users       User[]
   departments Department[]
+  licenses DigitalLicense[]
   inventoryLocations InventoryLocation[]
   resources   Resource[]
   transfersOut BranchTransfer[] @relation("TransferSource")
@@ -73,6 +74,7 @@ model Department {
   lead      User?     @relation("DepartmentLead", fields: [leadUserId], references: [id], onDelete: SetNull)
   branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
   users     User[]
+  licenses DigitalLicense[]
   inventoryLocations InventoryLocation[]
   resources Resource[]
   outgoingTransfers BranchTransfer[] @relation("TransferSourceDepartment")
@@ -109,6 +111,7 @@ model User {
   assignmentsIssued Assignment[] @relation("AssignmentIssuer")
   approvalRequests ApprovalRequest[] @relation("ApprovalRequester")
   approvalReviews ApprovalReview[] @relation("ApprovalReviewer")
+  ownedLicenses DigitalLicense[]
   approvalBeneficiaries ApprovalRequest[] @relation("ApprovalBeneficiary")
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -593,4 +596,40 @@ model InventoryMovement {
   createdAt DateTime @default(now())
   @@index([stockId, createdAt])
   @@index([createdAt])
+}
+
+model DigitalLicense {
+  id String @id @default(uuid())
+  number Int @unique @default(autoincrement())
+  name String
+  vendor String
+  edition String @default("")
+  model String
+  total Int
+  amount Decimal @db.Decimal(18, 2)
+  currency String
+  billing String
+  start DateTime
+  renewal DateTime?
+  autoRenew Boolean @default(false)
+  branchId String
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  departmentId String?
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  seats LicenseSeat[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([branchId, departmentId])
+}
+model LicenseSeat {
+  id String @id @default(uuid())
+  licenseId String
+  license DigitalLicense @relation(fields: [licenseId], references: [id], onDelete: Restrict)
+  targetId String
+  targetName String
+  assignedAt DateTime @default(now())
+  releasedAt DateTime?
+  @@index([licenseId, releasedAt])
 }

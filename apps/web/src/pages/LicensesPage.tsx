@@ -1,13 +1,13 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
-import { ArrowDownToLine, ArrowLeftRight, CalendarClock, CreditCard, KeyRound, Plus, UsersRound } from 'lucide-react';
-import { Badge, Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
-import { currencyText, expenses, licenseTabs, licenses, type LicenseRecord, type LicenseTab, type LicenseStatus } from './licenses-data';
-import { AddLicenseDialog, LicenseDialog, LicenseNotice } from './LicensesDialogs';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { ArrowDownToLine, ArrowLeftRight, CalendarClock, CreditCard, KeyRound, Plus, RefreshCw, UsersRound } from 'lucide-react';
+import { Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
+import { currencyText, forecast, licenseApi, licenseTabs, type LicenseData, type LicenseRecord, type LicenseTab, type LicenseStatus } from './licenses-data';
+import { AddLicenseDialog, LicenseDialog } from './LicensesDialogs';
+import { useToast } from '../components/toast';
 import './licenses.css';
 
-const statusOptions = ['All statuses', 'Active', 'Renewal soon', 'Expired'];
+const statusOptions = ['All statuses', 'Active', 'Renewal soon', 'Expired', 'Scheduled'];
 const typeOptions = ['All types', 'Individual', 'Multi-user', 'Device-bound'];
-const upcoming = ['LIC-00218', 'LIC-00216', 'LIC-00214', 'LIC-00217', 'LIC-00213'];
 
 function Status({ status }: { status: LicenseStatus }) {
   return <span className={'lic-status lic-status-' + status.toLowerCase().replace(' ', '-')}><i/>{status}</span>;
@@ -15,14 +15,14 @@ function Status({ status }: { status: LicenseStatus }) {
 
 function LicenseIdentity({ license }: { license: LicenseRecord }) {
   return <div className="lic-identity"><span className="lic-product-mark" aria-hidden="true">{license.name.charAt(0)}</span>
-    <div><strong>{license.name}</strong><small>{license.id} · {license.edition}</small></div>
+    <div><strong>{license.name}</strong><small>{license.code} · {license.edition || license.vendor}</small></div>
   </div>;
 }
 
 function Usage({ assigned, total }: { assigned: number; total: number }) {
   return <div className="lic-seat-meter"><strong>{assigned} / {total}</strong>
     <div className="lic-meter" role="progressbar" aria-label="Assigned seats" aria-valuenow={assigned} aria-valuemin={0} aria-valuemax={total}><span style={{ width: (total ? assigned / total * 100 : 0) + '%' }}/></div>
-    <small>{total - assigned} available</small>
+    <small>{total - assigned} unallocated</small>
   </div>;
 }
 
@@ -31,37 +31,46 @@ export default function LicensesPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('All statuses');
   const [type, setType] = useState('All types');
-  const [active, setActive] = useState<LicenseRecord | null>(null);
+  const [activeId,setActiveId] = useState<string|null>(null);
   const [activeView, setActiveView] = useState<'details' | 'renewal' | 'seats'>('details');
   const [adding, setAdding] = useState(false);
-  const [notice, setNotice] = useState('');
+  const toast=useToast();
+  const [data,setData]=useState<LicenseData|null>(null);
+  const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [exporting,setExporting]=useState(false);
+  const licenses=data?.licenses??[];const active=licenses.find(l=>l.id===activeId);
+  useEffect(()=>{let live=true;licenseApi.list().then(d=>{if(live)setData(d);}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[]);
+  async function refresh(){setLoading(true);setError('');try{setData(await licenseApi.list());}catch(e){setData(null);setActiveId(null);setAdding(false);setError(e instanceof Error?e.message:'License data unavailable');}finally{setLoading(false);}}
+  const upcoming=licenses.filter(l=>l.renewal).sort((a,b)=>a.renewal!.localeCompare(b.renewal!));
+  const valid=licenses.filter(l=>l.status!=='Expired'&&l.status!=='Scheduled'&&l.activeScope);
+  const assigned=licenses.reduce((s,l)=>s+l.assigned,0),capacity=licenses.reduce((s,l)=>s+l.total,0);
 
   const filtered = useMemo(() => licenses.filter(item => {
     const query = search.trim().toLowerCase();
-    return (!query || [item.id, item.name, item.vendor, item.owner, item.edition].some(value => value.toLowerCase().includes(query)))
+    return (!query || [item.code, item.name, item.vendor, item.owner, item.edition,item.branch,item.department??''].some(value => value.toLowerCase().includes(query)))
       && (status === 'All statuses' || item.status === status)
       && (type === 'All types' || item.model === type);
-  }), [search, status, type]);
+  }), [licenses, search, status, type]);
 
   function clear() { setSearch(''); setStatus('All statuses'); setType('All types'); }
   function open(license: LicenseRecord, view: 'details' | 'renewal' | 'seats' = 'details') {
-    setActive(license); setActiveView(view);
+    setActiveId(license.id); setActiveView(view);
   }
   function keyOpen(event: KeyboardEvent<HTMLTableRowElement>, license: LicenseRecord) {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(license); }
+    if (event.target===event.currentTarget&&(event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(license); }
   }
-  const exportNotice = 'Exports are a design preview only. A real export requires connected and authorized license data.';
+  async function download(){setExporting(true);try{const ids=(tab==='All licenses'?filtered:tab==='Renewals'?upcoming:licenses).map(l=>l.id);if(!ids.length)throw Error('No records to export');await licenseApi.export(ids);toast.success('Export downloaded');}catch(e){toast.error(e instanceof Error?e.message:'Export failed');}finally{setExporting(false);}}
 
   return <div className="lic-page">
-    <PageHeader eyebrow="MANAGEMENT / SOFTWARE & SERVICES" title="Licenses & Subscriptions" badgeLabel="UI concept · sample data"
+    <PageHeader eyebrow="MANAGEMENT / SOFTWARE & SERVICES" title="Licenses & Subscriptions" badgeLabel="Digital resources"
       description="Control license ownership, seat allocation, recurring costs and upcoming renewals."
-      actions={<><Button icon={<ArrowDownToLine size={16}/>} onClick={() => setNotice(exportNotice)}>Export</Button>
-        <Button variant="primary" icon={<Plus size={16}/>} onClick={() => setAdding(true)}>Add license</Button></>}/>
+      actions={<><Button aria-label="Refresh licenses" title="Refresh licenses" icon={<RefreshCw size={16}/>} onClick={refresh} disabled={loading}/>{data?.canExport&&<Button icon={<ArrowDownToLine size={16}/>} disabled={loading||exporting} onClick={download}>Export</Button>}
+        <Button variant="primary" icon={<Plus size={16}/>} disabled={!data||loading} onClick={() => setAdding(true)}>Add license</Button></>}/>
+    {error&&<p role="alert">{error}</p>}{loading&&<p role="status">Loading licenses…</p>}
     <div className="lic-stats">
-      <Card className="lic-stat"><div className="lic-stat-label"><span>Active subscriptions</span><span className="lic-stat-icon blue"><KeyRound size={19}/></span></div><strong>48</strong><small>Across vendors and branches</small></Card>
-      <Card className="lic-stat"><div className="lic-stat-label"><span>Renewals in 30 days</span><span className="lic-stat-icon amber"><CalendarClock size={19}/></span></div><strong>6</strong><small>2 need attention this week</small></Card>
-      <Card className="lic-stat"><div className="lic-stat-label"><span>Assigned seats</span><span className="lic-stat-icon green"><UsersRound size={19}/></span></div><strong>184<span> / 218</span></strong><small>34 seats currently available</small></Card>
-      <Card className="lic-stat"><div className="lic-stat-label"><span>Annual forecast</span><span className="lic-stat-icon purple"><CreditCard size={19}/></span></div><strong>₾ 94.2k</strong><small>Converted estimate · sample</small></Card>
+      <Card className="lic-stat"><div className="lic-stat-label"><span>Active licenses</span><span className="lic-stat-icon blue"><KeyRound size={19}/></span></div><strong>{valid.length}</strong><small>Across vendors and branches</small></Card>
+      <Card className="lic-stat"><div className="lic-stat-label"><span>Renewals in 30 days</span><span className="lic-stat-icon amber"><CalendarClock size={19}/></span></div><strong>{licenses.filter(l=>l.status==='Renewal soon').length}</strong><small>Based on renewal dates</small></Card>
+      <Card className="lic-stat"><div className="lic-stat-label"><span>Assigned seats</span><span className="lic-stat-icon green"><UsersRound size={19}/></span></div><strong>{assigned}<span> / {capacity}</span></strong><small>{capacity-assigned} unallocated seats</small></Card>
+      <Card className="lic-stat"><div className="lic-stat-label"><span>Annual run rate</span><span className="lic-stat-icon purple"><CreditCard size={19}/></span></div><strong>{forecast(valid)}</strong><small>Original currencies · fixed cycles</small></Card>
     </div>
 
     <Card className="lic-content">
@@ -78,34 +87,32 @@ export default function LicensesPage() {
             <td><LicenseIdentity license={item}/></td><td className="lic-muted">{item.model}</td><td><Usage assigned={item.assigned} total={item.total}/></td>
             <td><strong>{currencyText(item.amount, item.currency)}</strong><small>{item.billing}</small></td>
             <td><strong>{item.renewal || '—'}</strong><small>{item.autoRenew ? 'Auto-renew on' : 'Manual renewal'}</small></td>
-            <td className="lic-muted">{item.owner}</td><td><Status status={item.status}/></td>
+            <td className="lic-muted">{item.owner}<small>{item.branch}{item.department?' / '+item.department:''}</small></td><td><Status status={item.status}/></td>
             <td><button className="lic-row-action" type="button" aria-label={'Manage seats for ' + item.name} title="Manage seats"
               onClick={e => { e.stopPropagation(); open(item, 'seats'); }}><ArrowLeftRight size={17}/></button></td>
           </tr>)}</tbody>
         </table></div>
-        {!filtered.length && <div className="lic-empty">No matching licenses. Try changing the search or filters.</div>}
-        <div className="lic-table-footer">{filtered.length} illustrative licenses · click any row for details</div>
+        {!filtered.length && <div className="lic-empty">No matching licenses. Register a license or change the filters.</div>}
+        <div className="lic-table-footer">{filtered.length} licenses · click any row for details</div>
       </>}
 
       {tab === 'Renewals' && <section className="lic-tab-panel">
-        <div className="lic-panel-heading"><div><h2>Renewal calendar & reminders</h2><p>Configurable notices at 30, 14 and 7 days before renewal.</p></div>
-          <Button onClick={() => open(licenses[0], 'renewal')}>Reminder settings</Button></div>
-        <div className="lic-renewal-list">{upcoming.map(id => {
-          const license = licenses.find(item => item.id === id);
-          if (!license) return null;
-          return <button className="lic-renewal-row" type="button" key={id} onClick={() => open(license)}>
+        <div className="lic-panel-heading"><div><h2>Renewal calendar</h2><p>Review upcoming and expired licenses by renewal date.</p></div>
+          </div>
+        <div className="lic-renewal-list">{upcoming.map(license => {
+          return <button className="lic-renewal-row" type="button" key={license.id} onClick={() => open(license)}>
             <LicenseIdentity license={license}/>
             <div className="lic-renewal-note">{license.owner} · {license.billing} · {currencyText(license.amount, license.currency)}<small>{license.autoRenew ? 'Automatic renewal enabled' : 'Manual renewal'}</small></div>
             <div className="lic-renewal-end"><Status status={license.status}/><strong>{license.renewal}</strong></div>
           </button>;
-        })}</div>
+        })}{!upcoming.length&&<div className="lic-empty">No dated renewals.</div>}</div>
       </section>}
 
       {tab === 'Seat allocations' && <section>
         <div className="lic-panel-heading"><div><h2>Seat availability & assignments</h2><p>Individual users or devices are assigned without recipient confirmation.</p></div></div>
         <div className="lic-table-scroll"><table className="lic-table lic-allocation-table">
-          <thead><tr><th>LICENSE</th><th>ALLOCATED</th><th>AVAILABLE</th><th>ASSIGNMENT TYPE</th><th>OWNER</th><th aria-label="Actions"/></tr></thead>
-          <tbody>{licenses.map(item => <tr key={item.id} tabIndex={0} role="button" onClick={() => open(item, 'seats')} onKeyDown={e => keyOpen(e, item)}>
+          <thead><tr><th>LICENSE</th><th>ALLOCATED</th><th>UNALLOCATED</th><th>ASSIGNMENT TYPE</th><th>OWNER</th><th aria-label="Actions"/></tr></thead>
+          <tbody>{licenses.map(item => <tr key={item.id} tabIndex={0} role="button" onClick={() => open(item, 'seats')} onKeyDown={e => {if(e.key==='Enter'||e.key===' '){e.preventDefault();open(item,'seats');}}}>
             <td><LicenseIdentity license={item}/></td><td><strong>{item.assigned} / {item.total}</strong></td>
             <td className="lic-muted">{item.total - item.assigned}</td><td className="lic-muted">{item.model === 'Device-bound' ? 'Device' : item.model === 'Individual' ? 'Named user' : 'Named users'}</td>
             <td className="lic-muted">{item.owner}</td><td><ArrowLeftRight size={17} className="lic-quiet-icon"/></td>
@@ -114,23 +121,14 @@ export default function LicensesPage() {
       </section>}
 
       {tab === 'Expenses' && <section>
-        <div className="lic-expense-cards">
-          <Card><span>Monthly equivalent · estimate</span><strong>₾ 7,850</strong><small>Multi-currency normalized</small></Card>
-          <Card><span>Annual forecast · estimate</span><strong>₾ 94,200</strong><small>Recurring license commitments</small></Card>
-          <Card><span>Upcoming renewal value</span><strong>₾ 13,480</strong><small>Next 30 days</small></Card>
-        </div>
-        <div className="lic-panel-heading"><div><h2>Subscription expense history</h2><p>Original currencies retained; forecasts shown as illustrative GEL equivalents.</p></div>
-          <Button icon={<ArrowDownToLine size={15}/>} onClick={() => setNotice(exportNotice)}>Export expenses</Button></div>
-        <div className="lic-table-scroll"><table className="lic-table lic-expense-table"><thead><tr><th>DATE</th><th>SUBSCRIPTION</th><th>BILLING PERIOD</th><th>AMOUNT</th><th>EVIDENCE</th></tr></thead>
-          <tbody>{expenses.map(item => <tr key={item.date + item.subscription}>
-            <td className="lic-muted">{item.date}</td><td><strong>{item.subscription}</strong></td><td className="lic-muted">{item.billing}</td>
-            <td><strong>{currencyText(item.amount, item.currency)}</strong></td><td className="lic-muted">{item.evidence}</td>
-          </tr>)}</tbody></table></div>
+        <div className="lic-panel-heading"><div><h2>License costs & recurring commitments</h2><p>Original currencies. These amounts are contracted costs, not verified payment transactions.</p></div></div>
+        <div className="lic-table-scroll"><table className="lic-table lic-expense-table"><thead><tr><th>LICENSE</th><th>BILLING PERIOD</th><th>COST PER CYCLE</th><th>RENEWAL</th><th>STATUS</th></tr></thead><tbody>{licenses.map(item=><tr key={item.id}><td><LicenseIdentity license={item}/></td><td>{item.billing}</td><td>{currencyText(item.amount,item.currency)}</td><td>{item.renewal||'—'}</td><td><Status status={item.status}/></td></tr>)}</tbody></table></div>
+        {!licenses.length&&<div className="lic-empty">No license costs recorded.</div>}
+        <div className="lic-table-footer">Annual run rate: {forecast(valid)} · Custom and one-time cycles excluded</div>
       </section>}
     </Card>
-    <p className="lic-disclaimer"><Badge tone="blue">UI preview</Badge> All amounts, license counts, renewals and assignments are illustrative. No production records are changed.</p>
-    {active && <LicenseDialog key={active.id} license={active} initialView={activeView} close={() => setActive(null)}/>}
-    {adding && <AddLicenseDialog close={() => setAdding(false)}/>}
-    {notice && <LicenseNotice title="Preview only" text={notice} close={() => setNotice('')}/>}
+    {active&&data&&<LicenseDialog key={active.id} data={data} license={active} initialView={activeView} close={()=>setActiveId(null)} changed={refresh}/>}
+    {adding&&data&&<AddLicenseDialog data={data} close={()=>setAdding(false)} changed={refresh}/>}
+
   </div>;
 }
