@@ -429,6 +429,7 @@ router.post('/:assignmentId/returns/request', run(async (req, res) => {
       for (const id of parsed.data.itemIds) {
         const item = assignment.items.find(x => x.id === id);
         if (!item || !(['ACCEPTED', 'ISSUE_REPORTED'] as AssignmentItemStatus[]).includes(item.status)) throw Error('INVALID_ITEM');
+        if(await tx.maintenanceIncident.count({where:{resourceId:item.resourceId,status:{in:['Open','In progress','Resolved']}}}))throw Error('INVALID_ITEM');
         const result = await tx.assignmentItem.updateMany({
           where: { id: item.id, status: item.status }, data: { status: 'RETURN_REQUESTED', returnRequestedAt: new Date() }
         });
@@ -487,6 +488,7 @@ router.post('/:assignmentId/transfers', run(async (req, res) => {
       const selected = parsed.data.itemIds.map(id => source.items.find(x => x.id === id));
       if (selected.some(x => !x || x.status !== 'ACCEPTED' || (departmentManager(actor)&&x.resource.departmentId!==recipient.departmentId))) throw Error('INVALID_ITEM');
       for (const item of selected) {
+        if(await tx.maintenanceIncident.count({where:{resourceId:item!.resourceId,status:{in:['Open','In progress','Resolved']}}}))throw Error('INVALID_ITEM');
         const changed = await tx.assignmentItem.updateMany({
           where: { id: item!.id, status: 'ACCEPTED' }, data: { status: 'TRANSFER_PENDING' }
         });

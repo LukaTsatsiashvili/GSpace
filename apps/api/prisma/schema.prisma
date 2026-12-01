@@ -645,6 +645,10 @@ model MaintenanceIncident {
   priority String
   description String
   status String @default("Open")
+  originBranchId String
+  originDepartmentId String?
+  originBranchName String
+  originDepartmentName String?
   previousStatus ResourceStatus
   custodyItemId String?
   reporterId String
@@ -670,6 +674,7 @@ model MaintenanceIncident {
   updatedAt DateTime @updatedAt
   @@index([resourceId,status])
   @@index([assigneeId,status])
+  @@index([originBranchId,originDepartmentId])
 }
 model MaintenanceEvent {
   id String @id @default(uuid())
