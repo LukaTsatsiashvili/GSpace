@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import express, { type ErrorRequestHandler } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -11,6 +12,7 @@ import resourcesRouter from './routes/resources.js';
 import assignmentsRouter from './routes/assignments.js';
 import organizationCatalog from './routes/organization-catalog.js';
 import departmentLeadRouter from './routes/department-lead.js';
+import maintenanceRouter from './routes/maintenance.js';
 import licensesRouter from './routes/licenses.js';
 import inventoryRouter from './routes/inventory.js';
 import transfersRouter from './routes/transfers.js';
@@ -43,6 +45,7 @@ app.use('/api/v1/approvals', approvalsRouter);
 app.use('/api/v1/transfers', transfersRouter);
 app.use('/api/v1/inventory', inventoryRouter);
 app.use('/api/v1/licenses', licensesRouter);
+app.use('/api/v1/maintenance', maintenanceRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API endpoint not found' } });
 });
@@ -52,6 +55,7 @@ const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
     res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Invalid request data' } });
     return;
   }
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2004') { res.status(409).json({error:{code:'CONFLICT',message:'Resource is locked by an active workflow or database constraint'}}); return; }
   console.error('API request failed', err);
   res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error' } });
 };

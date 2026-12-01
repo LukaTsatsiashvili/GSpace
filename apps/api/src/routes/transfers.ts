@@ -40,7 +40,7 @@ router.get('/lookups',run(async(_req,res)=>{
  const a=principal(res);
  const [branches,assets,users,departments]=await Promise.all([
  db.branch.findMany({where:{active:true,kind:{not:'LEGACY'}},select:{id:true,name:true,code:true,kind:true,businessUnit:{select:{name:true}},brand:{select:{name:true}}}}),
- manage(a)?db.resource.findMany({where:{status:'AVAILABLE',branch:{active:true,kind:{not:'LEGACY'}},...(central(a)?{}:{branchId:a.branchId}),...resourceDepartmentScope(a)},select:{id:true,assetCode:true,name:true,branchId:true,departmentId:true}}):[],
+ manage(a)?db.resource.findMany({where:{status:'AVAILABLE',maintenanceIncidents:{none:{status:{in:['Open','In progress','Resolved']}}},branch:{active:true,kind:{not:'LEGACY'}},...(central(a)?{}:{branchId:a.branchId}),...resourceDepartmentScope(a)},select:{id:true,assetCode:true,name:true,branchId:true,departmentId:true}}):[],
  manage(a)?db.user.findMany({where:{active:true,branch:{active:true},role:{active:true},OR:[{role:{key:{not:'EMPLOYEE'},grants:{some:{permission:{key:'transfers.manage'}}}}}]},include:{branch:true,role:{include:{grants:{include:{permission:true}}}},ledDepartments:leadAccessInclude}}):[],
  db.department.findMany({where:{active:true,branch:{active:true,kind:'OFFICE'}},select:{id:true,name:true,branchId:true}})
  ]);
@@ -66,7 +66,7 @@ router.post('/',run(async(req,res)=>{
  if(recipient.branch.kind==='STORE')check(recipient.role.key==='BRANCH_MANAGER','Store recipient must be a Branch Manager',400);
  if(recipient.role.key==='DEPARTMENT_LEAD')check(v.destinationDepartmentId&&leadDepartments(recipient).includes(v.destinationDepartmentId),'Choose the receiving department lead',400);
  if(v.destinationDepartmentId)check(leadDepartments(recipient).includes(v.destinationDepartmentId)||['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(recipient.role.key),'Choose a recipient responsible for the destination department',400);
- const assets=await t.resource.findMany({where:{id:{in:v.resourceIds},branchId:v.sourceId,departmentId:v.sourceDepartmentId,status:'AVAILABLE'}});check(assets.length===v.resourceIds.length,'One or more resources unavailable');
+ const assets=await t.resource.findMany({where:{id:{in:v.resourceIds},branchId:v.sourceId,departmentId:v.sourceDepartmentId,status:'AVAILABLE',maintenanceIncidents:{none:{status:{in:['Open','In progress','Resolved']}}}}});check(assets.length===v.resourceIds.length,'One or more resources unavailable');
  const counter=await t.branchTransferCounter.upsert({where:{name:'transfer'},create:{name:'transfer',nextNumber:2},update:{nextNumber:{increment:1}}});
  const row=await t.branchTransfer.create({data:{code:'TRF-'+String(counter.nextNumber-1).padStart(5,'0'),sourceId:v.sourceId,destinationId:v.destinationId,sourceDepartmentId:v.sourceDepartmentId,destinationDepartmentId:v.destinationDepartmentId,recipientId:v.recipientId,senderId:a.userId,route:v.route,reason:v.reason,status:v.route==='Direct dispatch'?'Ready to dispatch':'Pending approval',items:{create:assets.map(r=>({resourceId:r.id}))}}});
  for(const r of assets)await move(t,a,r,{status:'IN_TRANSFER'},'TRANSFER_RESERVED');

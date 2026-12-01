@@ -79,7 +79,7 @@ function serialize(row: ResourceRow, actor: AuthPrincipal, assignedTo: ResourceC
     branchId: row.branchId, branch: row.branch.name, departmentId:row.departmentId,department:row.department?.name??null, location: row.location,
     serialNumber: row.serialNumber, description: row.description, warrantyEnd: row.warrantyEnd,
     customFields: row.customFields, documents: row.documents,
-    assignedTo: row.status === 'ASSIGNED' ? assignedTo : null,
+    assignedTo: ['ASSIGNED','IN_MAINTENANCE'].includes(row.status) ? assignedTo : null,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     ...(finance ? {
       purchasePrice: row.purchasePrice?.toString() ?? null, currency: row.currency,
@@ -242,7 +242,7 @@ router.get('/', run(async (req, res) => {
   const counts = Object.fromEntries(grouped.map(group => [group.status, group._count._all]));
   const total = grouped.reduce((sum, g) => sum + g._count._all, 0);
   const branches = await db.branch.count({ where: isCentral(actor) ? { active: true } : { id: actor.branchId, active: true } });
-  const custody = await currentCustodyByResource(rows.filter(row => row.status === 'ASSIGNED').map(row => row.id));
+  const custody = await currentCustodyByResource(rows.filter(row => ['ASSIGNED','IN_MAINTENANCE'].includes(row.status)).map(row => row.id));
   res.json({
     resources: rows.map(row => serialize(row, actor, custody.get(row.id) ?? null)),
     summary: {
@@ -486,7 +486,7 @@ router.patch('/:resourceId', allowEdit, run(async (req, res) => {
     await withRetry(async tx => {
       const prior = await tx.resource.findUnique({ where: { id: req.params.resourceId } });
       if (!prior || !canAccessBranch(actor.roleKey, actor.branchId, prior.branchId)) throw Error('NOT_FOUND');
-      if (!([ResourceStatus.AVAILABLE, ResourceStatus.RETIRED] as ResourceStatus[]).includes(prior.status)) throw Error('LIFECYCLE_LOCKED');
+      if (!([ResourceStatus.AVAILABLE, ResourceStatus.RETIRED] as ResourceStatus[]).includes(prior.status) || await tx.maintenanceIncident.count({where:{resourceId:prior.id,status:{in:['Open','In progress','Resolved']}}})) throw Error('LIFECYCLE_LOCKED');
       if (!isCentral(actor) && parsed.data.branchId !== prior.branchId) throw Error('INVALID_BRANCH');
       if(parsed.data.departmentId!==undefined&&!isCentral(actor))throw Error('INVALID_DEPARTMENT');
       if(prior.branchId!==parsed.data.branchId&&parsed.data.departmentId===undefined)parsed.data.departmentId=null;
@@ -554,7 +554,7 @@ router.delete('/:resourceId', allowEdit, run(async (req, res) => {
       if (!([ResourceStatus.AVAILABLE, ResourceStatus.RETIRED] as ResourceStatus[]).includes(prior.status)) throw Error('IN_USE');
       // Never remove an asset with historical custody records, even after return.
       if (await tx.branchTransferItem.count({ where: { resourceId: prior.id } }) > 0) throw Error('IN_USE');
-      if (await tx.assignmentItem.count({ where: { resourceId: prior.id } }) > 0) throw Error('IN_USE');
+      if (await tx.assignmentItem.count({ where: { resourceId: prior.id } }) > 0 || await tx.maintenanceIncident.count({where:{resourceId:prior.id}}) || await tx.maintenanceSchedule.count({where:{resourceId:prior.id}})) throw Error('IN_USE');
       await tx.resource.delete({ where: { id: prior.id } });
       await event(tx, actor, prior, 'DELETED', auditResource(prior));
       await tx.securityAuditEvent.create({ data: {
