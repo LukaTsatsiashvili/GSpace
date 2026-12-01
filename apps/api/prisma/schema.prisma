@@ -176,6 +176,7 @@ model SecurityAuditEvent {
 
   @@index([actorUserId, createdAt])
   @@index([action, createdAt])
+  @@index([createdAt, id])
 }
 
 model Resource {
@@ -713,4 +714,20 @@ model MaintenanceSchedule {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([resourceId,active])
+}
+
+
+model DiagnosticEvent {
+  id          String   @id @default(uuid())
+  requestId   String
+  service     String
+  operation   String
+  errorCode   String
+  severity    String
+  statusCode  Int
+  durationMs  Int
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([severity, createdAt])
 }
