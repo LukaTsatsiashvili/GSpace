@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import { useEffect, useState } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, Box, Check, Clock3, Plus, RefreshCw, Warehouse } from 'lucide-react';
 import { Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
@@ -8,7 +9,7 @@ import { InventoryActionDialog, StockItemDrawer, StorageLocationDrawer, type Dia
 import './inventory.css';
 const tabs:InventoryTab[]=['Stock overview','Locations','Movement history'];
 function Availability({item}:{item:InventoryItem}){return <span className={'iv-availability '+(item.onHand===0?'empty':isLowStock(item)?'low':'ok')}><span className="iv-dot"/>{item.onHand===0?'Out of stock':isLowStock(item)?'Low stock':'In stock'}</span>;}
-export default function InventoryPage(){
+export default function InventoryPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
  const toast=useToast();const org=useOrganizationFilter();
  const [data,setData]=useState<InventoryData|null>(null);const [loadError,setLoadError]=useState('');const [loading,setLoading]=useState(true);
  const [tab,setTab]=useState<InventoryTab>('Stock overview');const [search,setSearch]=useState('');const [category,setCategory]=useState('All categories');const [lowOnly,setLowOnly]=useState(false);
@@ -21,6 +22,7 @@ export default function InventoryPage(){
  const shownItems=scoped.filter(i=>(category==='All categories'||i.category===category)&&(!lowOnly||isLowStock(i))&&[i.code,i.name,i.category,i.branch,i.department??'',i.location,i.unit].some(v=>v.toLowerCase().includes(search.trim().toLowerCase())));
  const shownLocations=locations.filter(l=>org.matches(l.branchId));const shownHistory=history.filter(m=>org.matches(m.branchId));
  function clear(){setSearch('');setCategory('All categories');setLowOnly(false);org.reset();}
+ useNotificationTarget(notificationTarget,!loading, target=>{const item=data?.stock.find(i=>i.id===target.entityId);if(!item)throw Error('Stock item is no longer available.');setTab('Stock overview');setItemDetails(item);});
  function open(mode:DialogMode,item?:InventoryItem){setItemDetails(null);setDialog({mode,item});}
  async function download(type:'stock'|'history'){setExporting(true);try{const ids=(type==='stock'?shownItems:shownHistory).map(i=>i.id);if(ids.length>1000)throw Error('Narrow filters to at most 1000 records for export');await inventoryApi.export(type,ids);toast.success('Export downloaded');}catch(e){toast.error(e instanceof Error?e.message:'Export failed');}finally{setExporting(false);}}
  return <div className="iv-page"><PageHeader eyebrow="STOCK MANAGEMENT / CONSUMABLES" title="Inventory" badgeLabel="Live inventory" description="Track consumable stock by branch and location, with clear issue and adjustment history." actions={<><Button type="button" className="ui-button-icon-only" icon={<RefreshCw size={16} aria-hidden="true"/>} aria-label="Refresh inventory" title="Refresh inventory" aria-busy={loading} disabled={loading} onClick={()=>void refresh()}/>{data?.canExport&&<Button icon={<ArrowDownToLine size={16}/>} disabled={exporting||!shownItems.length} onClick={()=>void download('stock')}>Export</Button>}<Button disabled={!data||loading||!locations.length} icon={<Plus size={16}/>} onClick={()=>open('stock')}>Register stock</Button><Button variant="primary" disabled={!data||loading||!items.some(i=>i.onHand>0)} icon={<Plus size={16}/>} onClick={()=>open('ISSUE')}>Issue consumables</Button></>}/>

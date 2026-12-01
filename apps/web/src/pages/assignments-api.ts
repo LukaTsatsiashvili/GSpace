@@ -51,6 +51,7 @@ async function request<T>(path: string, body?: object): Promise<T> {
   return response.json() as Promise<T>;
 }
 export const assignmentsApi = {
+  one: (id:string) => request<{assignment:Assignment}>('/'+encodeURIComponent(id)),
   list: () => request<{ assignments: Assignment[]; summary: Summary; truncated: boolean }>('/'),
   lookups: () => request<Lookups>('/lookups'),
   issue: (data: { recipientId: string; resourceIds: string[]; dueAt: string | null; notes: string }) =>

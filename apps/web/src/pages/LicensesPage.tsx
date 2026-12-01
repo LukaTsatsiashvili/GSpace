@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, CalendarClock, CreditCard, KeyRound, Plus, RefreshCw, UsersRound } from 'lucide-react';
 import { Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
@@ -26,7 +27,7 @@ function Usage({ assigned, total }: { assigned: number; total: number }) {
   </div>;
 }
 
-export default function LicensesPage() {
+export default function LicensesPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const [tab, setTab] = useState<LicenseTab>('All licenses');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('All statuses');
@@ -39,6 +40,7 @@ export default function LicensesPage() {
   const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [exporting,setExporting]=useState(false);
   const licenses=data?.licenses??[];const active=licenses.find(l=>l.id===activeId);
   useEffect(()=>{let live=true;licenseApi.list().then(d=>{if(live)setData(d);}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[]);
+  useNotificationTarget(notificationTarget,!loading,target=>{const item=data?.licenses.find(l=>l.id===target.entityId);if(!item)throw Error('License is no longer available.');setActiveId(item.id);setActiveView('details');});
   async function refresh(){setLoading(true);setError('');try{setData(await licenseApi.list());}catch(e){setData(null);setActiveId(null);setAdding(false);setError(e instanceof Error?e.message:'License data unavailable');}finally{setLoading(false);}}
   const upcoming=licenses.filter(l=>l.renewal).sort((a,b)=>a.renewal!.localeCompare(b.renewal!));
   const valid=licenses.filter(l=>l.status!=='Expired'&&l.status!=='Scheduled'&&l.activeScope);

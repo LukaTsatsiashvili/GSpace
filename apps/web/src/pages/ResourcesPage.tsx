@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import { OrganizationFilters,useOrganizationFilter } from '../components/OrganizationFilters';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -229,7 +230,7 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
   </div>;
 }
 
-export default function ResourcesPage() {
+export default function ResourcesPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const { user } = useAuth();
   const toast = useToast();
   const permissions = user.role.permissions;
@@ -268,6 +269,7 @@ export default function ResourcesPage() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useNotificationTarget(notificationTarget,!loading,async(target,signal)=>{const result=await resourceApi.one(target.entityId);if(!signal.aborted)setSelected(result.resource);});
   const visible = useMemo(() => resources.filter(resource => {
     const term = search.trim().toLowerCase();
     return (['All assets', 'Asset register'].includes(activeTab) ||

@@ -15,6 +15,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
   try {
     const unauth = await fetch(base + '/api/v1/auth/me');
     assert.equal(unauth.status, 401);
+    assert.equal((await fetch(base+'/api/v1/notifications')).status,401);
     assert.equal((await fetch(base+'/api/v1/overview')).status,401);
 
     const csrfResponse = await fetch(base + '/api/v1/auth/csrf');
@@ -960,6 +961,15 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const approval = await db.approvalRequest.findUniqueOrThrow({ where: { code: approvalCode } });
     assert.equal(approval.status, 'PENDING');
     assert.equal(approval.beneficiaryId, employee.id);
+    const beforeNotice=await db.notification.findFirstOrThrow({where:{recipientId:adminIdentity.id,entityType:'approval',entityId:approval.id,activeKey:'review:0'}});
+    const noticeList=await fetch(base+'/api/v1/notifications?limit=50',{headers:{cookie:both}});
+    assert.equal(noticeList.status,200);
+    assert.ok((await noticeList.json() as {rows:{id:string}[]}).rows.some(n=>n.id===beforeNotice.id));
+    const markNotice=(cookie:string,id:string)=>fetch(base+'/api/v1/notifications/read',{method:'POST',headers:{cookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({id})});
+    assert.equal((await (await markNotice(managerCookies,beforeNotice.id)).json() as {updated:number}).updated,0);
+    assert.equal((await (await markNotice(both,beforeNotice.id)).json() as {updated:number}).updated,1);
+    assert.ok((await db.notification.findUniqueOrThrow({where:{id:beforeNotice.id}})).readAt);
+    assert.equal((await fetch(base+'/api/v1/notifications/read',{method:'POST',headers:{cookie:both,'content-type':'application/json'},body:JSON.stringify({all:true})})).status,403);
     // Manager cannot decide even a request with a back-office workflow.
     assert.equal((await approvalWrite('/' + approval.id + '/decision', managerCookies,
       { decision: 'APPROVED', comment: '' })).status, 403);
@@ -978,6 +988,10 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       where: { requestId: approval.id, step: 0, reviewerId: adminIdentity.id }
     });
     assert.equal(skippedOffice.status, 'SKIPPED');
+    assert.ok((await db.notification.findUniqueOrThrow({where:{id:beforeNotice.id}})).resolvedAt);
+    assert.equal(await db.notification.count({where:{recipientId:adminIdentity.id,entityId:approval.id,activeKey:'review:1'}}),1);
+    await db.$queryRaw`SELECT gspace_notify_sync('approval',${approval.id})::text`;
+    assert.equal(await db.notification.count({where:{recipientId:adminIdentity.id,entityId:approval.id,activeKey:'review:1'}}),1);
     // Second level ALL — both office reviewers must approve.
     assert.equal((await approvalWrite('/' + approval.id + '/decision', reviewerCookies,
       { decision: 'APPROVED', comment: '' })).status, 200);
@@ -985,6 +999,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
       { decision: 'APPROVED', comment: '' })).status, 200);
     assert.equal((await db.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } })).status, 'APPROVED');
+    assert.equal(await db.notification.count({where:{entityType:'approval',entityId:approval.id,activeKey:{not:null}}}),0);
+    assert.ok(await db.notification.findFirst({where:{entityType:'approval',entityId:approval.id,title:'Request approved'}}));
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
       { decision: 'APPROVED', comment: '' })).status, 409);
     assert.equal((await approvalWrite('/' + approval.id + '/cancel', managerCookies, {})).status, 409);
@@ -1206,17 +1222,25 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const inventoryStockResponse=await inventoryWrite('/stock',leadCookies,stockBody);assert.equal(inventoryStockResponse.status,201);
     const inventoryStockId=(await inventoryStockResponse.json() as {id:string}).id;
     const stockPath='/stock/'+inventoryStockId;
+    const initialStockNotice=await db.notification.findFirstOrThrow({where:{recipientId:leadTestUser.id,entityType:'stock',entityId:inventoryStockId,activeKey:'empty'}});
+    assert.equal(await db.notification.count({where:{entityId:inventoryStockId,recipientId:leadTestUser.id,activeKey:'empty'}}),1);
     const mov=(action:string,quantity:number,expectedOnHand:number,recipientId:string|null=null,expectedUnit='rolls')=>({action,quantity,expectedOnHand,expectedUnit,recipientId,reason:'Integration stock operation'});
     assert.equal((await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}})).onHand,0);
     assert.equal((await inventoryWrite(stockPath+'/movements',destinationCookies,mov('RECEIVE',10,0))).status,404);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('RECEIVE',0,0))).status,400);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('RECEIVE',100,0))).status,201);
+    assert.ok((await db.notification.findUniqueOrThrow({where:{id:initialStockNotice.id}})).resolvedAt);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('ISSUE',30,100,leadOtherEmployee.id))).status,400);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('ISSUE',30,100,ownDeptEmployee.id))).status,201);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('CORRECT',65,100))).status,409);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('CORRECT',65,70))).status,201);
     assert.equal((await inventoryWrite(stockPath+'/movements',leadCookies,mov('ISSUE',66,65,ownDeptEmployee.id))).status,409);
     assert.equal((await inventoryWrite(stockPath+'/minimum',leadCookies,{minimum:70,expectedUnit:'rolls'})).status,200);
+    const lowStockNotice=await db.notification.findFirstOrThrow({where:{recipientId:leadTestUser.id,entityId:inventoryStockId,activeKey:'low'}});
+    await db.$queryRaw`SELECT gspace_notify_sync('stock',${inventoryStockId})::text`;
+    assert.equal(await db.notification.count({where:{recipientId:leadTestUser.id,entityId:inventoryStockId,activeKey:'low'}}),1);
+    const stockNoticeList=await fetch(base+'/api/v1/notifications?limit=50',{headers:{cookie:destinationCookies}});
+    assert.ok(!(await stockNoticeList.json() as {rows:{id:string}[]}).rows.some(n=>n.id===lowStockNotice.id));
     const ledger=await db.inventoryMovement.findMany({where:{stockId:inventoryStockId}});
     assert.deepEqual(ledger.map(m=>m.quantity).sort((x,y)=>x-y),[-30,-5,100]);
     const inventoryList=await fetch(base+'/api/v1/inventory',{headers:{cookie:leadCookies}});assert.equal(inventoryList.status,200);

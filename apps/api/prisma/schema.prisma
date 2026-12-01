@@ -103,6 +103,7 @@ model User {
   invitations    AccountInvitation[]
   phone          String?
   sessions       Session[]
+  notifications  Notification[]
   actorEvents    SecurityAuditEvent[] @relation("AuditActor")
   targetEvents   SecurityAuditEvent[] @relation("AuditTarget")
   transfersSent BranchTransfer[] @relation("TransferSender")
@@ -730,4 +731,26 @@ model DiagnosticEvent {
 
   @@index([createdAt, id])
   @@index([severity, createdAt])
+}
+
+model Notification {
+  id String @id @default(uuid())
+  recipientId String
+  recipient User @relation(fields:[recipientId],references:[id],onDelete:Cascade)
+  module String
+  entityType String
+  entityId String
+  title String
+  message String
+  priority String
+  activeKey String?
+  eventKey String?
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  resolvedAt DateTime?
+  @@unique([recipientId,entityType,entityId,activeKey])
+  @@unique([recipientId,eventKey])
+  @@index([recipientId,createdAt,id])
+  @@index([recipientId,readAt])
+  @@index([entityType,entityId])
 }
