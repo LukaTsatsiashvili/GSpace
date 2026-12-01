@@ -1,5 +1,6 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,Check,CheckCheck,ChevronLeft,ChevronRight,RefreshCw,X,Info,AlertTriangle,AlertCircle,CheckCircle2} from 'lucide-react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {Bell,CheckCheck,ChevronLeft,ChevronRight,RefreshCw,X} from 'lucide-react';
+import {modules} from '../modules';
 import {Button,SectionTabs} from './ui';
 import {useToast} from './toast';
 import {lockBodyScroll} from './body-scroll-lock';
@@ -9,8 +10,7 @@ import './notifications.css';
 type Priority='Info'|'Success'|'Warning'|'Critical';
 type Notice={id:string;module:string;entityType:string;entityId:string;title:string;message:string;priority:Priority;createdAt:string;readAt:string|null;resolvedAt:string|null;requiresAction:boolean};
 type Page={rows:Notice[];total:number;unread:number;page:number;limit:number};
-const icons={Info,Success:CheckCircle2,Warning:AlertTriangle,Critical:AlertCircle};
-const moduleNames:Record<string,string>={resources:'Resources',assignments:'Assignments',approvals:'Requests & Approvals',transfers:'Transfers',inventory:'Inventory',licenses:'Licenses & Subscriptions',maintenance:'Maintenance',audit:'Audit & Diagnostics'};
+const moduleById=new Map(modules.map(module=>[module.id,module]));
 const format=(s:string)=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tbilisi'}).format(new Date(s));
 async function list(unread:boolean,page:number,limit:number,signal?:AbortSignal):Promise<Page>{
  const r=await fetch('/api/v1/notifications?unread='+unread+'&page='+page+'&limit='+limit,{credentials:'same-origin',cache:'no-store',signal});
@@ -27,6 +27,26 @@ async function read(input:{id:string}|{all:true}){
 export default function Notifications({onNavigate}:{onNavigate:(target:Omit<NotificationTarget,'nonce'>)=>void}){
  const toast=useToast(),[unread,setUnread]=useState<number|null>(null),[mode,setMode]=useState<'closed'|'menu'|'history'>('closed'),[filter,setFilter]=useState('All'),[page,setPage]=useState(1),[data,setData]=useState<Page|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
  const bell=useRef<HTMLButtonElement>(null),panel=useRef<HTMLDivElement>(null),latest=useRef<{ids:Set<string>;time:number}|null>(null),poll=useRef<AbortController|null>(null);
+ const [menuPosition,setMenuPosition]=useState<{top:number;left:number;width:number}>();
+ // Position relative to the actual header bottom, not the bell's height.
+ // A fixed viewport position also avoids clipping at narrow viewport edges.
+ useLayoutEffect(()=>{
+  if(mode!=='menu')return;
+  const anchor=bell.current,header=anchor?.closest('.topbar');
+  if(!anchor||!header)return;
+  const update=()=>{
+   const rect=anchor.getBoundingClientRect(),headerRect=header.getBoundingClientRect();
+   const viewportWidth=document.documentElement.clientWidth;
+   const width=Math.max(0,Math.min(380,viewportWidth-24));
+   const top=Math.max(12,headerRect.bottom+12);
+   const left=Math.max(12,Math.min(rect.right-width,viewportWidth-width-12));
+   setMenuPosition(old=>old&&old.top===top&&old.left===left&&old.width===width?old:{top,left,width});
+  };
+  update();
+  const observer=new ResizeObserver(update);observer.observe(header);observer.observe(anchor);
+  window.addEventListener('resize',update);window.addEventListener('scroll',update,true);
+  return()=>{observer.disconnect();window.removeEventListener('resize',update);window.removeEventListener('scroll',update,true);};
+ },[mode]);
  const pollLatest=useCallback(async()=>{
   poll.current?.abort();const controller=new AbortController();poll.current=controller;
   try{
@@ -75,16 +95,16 @@ export default function Notifications({onNavigate}:{onNavigate:(target:Omit<Noti
   }catch(e){toast.error(e instanceof Error?e.message:'Unable to update notifications.');}
   finally{setBusy(false);}
  }
- const content=<div ref={panel} tabIndex={-1} className={'gn-panel '+(mode==='history'?'gn-history':'gn-menu')} role="dialog" aria-modal={mode==='history'||undefined} aria-label="Notifications">
-  <header className="gn-head"><div><h2>Notifications</h2><small>{unread===null?'Count unavailable':unread+' unread'}</small></div><div className="gn-head-actions"><Button icon={<RefreshCw size={15}/>} aria-label="Refresh notifications" title="Refresh notifications" onClick={()=>void pollLatest()}/><Button icon={<X size={17}/>} aria-label="Close notifications" title="Close notifications" onClick={close}/></div></header>
-  <div className="gn-toolbar"><SectionTabs tabs={['All','Unread']} selected={filter} onChange={v=>{setFilter(v);setPage(1);setData(null);}}/><Button icon={<CheckCheck size={15}/>} disabled={busy||!unread} onClick={()=>void mark({all:true})}>Mark all as read</Button></div>
+ const content=<div ref={panel} tabIndex={-1} className={'gn-panel '+(mode==='history'?'gn-history':'gn-menu')} style={mode==='menu'&&menuPosition?{...menuPosition,maxHeight:'min(620px, max(0px, calc(100dvh - '+(menuPosition.top+12)+'px)))'}:undefined} role="dialog" aria-modal={mode==='history'||undefined} aria-label="Notifications">
+  <header className="gn-head"><h2>Notifications</h2><div className="gn-head-actions"><Button className="ui-button-icon-only" icon={<RefreshCw size={15}/>} aria-label="Refresh notifications" title="Refresh notifications" onClick={()=>void pollLatest()}/><Button className="ui-button-icon-only" icon={<X size={17}/>} aria-label="Close notifications" title="Close notifications" onClick={close}/></div></header>
+  <div className="gn-toolbar"><SectionTabs tabs={['All','Unread']} counts={unread===null?{}:{Unread:unread}} selected={filter} onChange={v=>{setFilter(v);setPage(1);setData(null);}}/><Button variant="quiet" icon={<CheckCheck size={15}/>} disabled={busy||!unread} onClick={()=>void mark({all:true})}>Mark all as read</Button></div>
   <div className="gn-list" aria-busy={loading}>
    {error&&<div className="gn-empty" role="alert">{error}<Button onClick={()=>setRevision(v=>v+1)}>Retry</Button></div>}
    {!error&&!data&&loading&&<div className="gn-empty">Loading notifications…</div>}
-   {data?.rows.map(n=>{const Icon=icons[n.priority]??Info;return <div className={'gn-row '+(!n.readAt?'gn-unread':'')} key={n.id}>
+   {data?.rows.map(n=>{const module=moduleById.get(n.module),Icon=module?.icon??Bell;return <div className={'gn-row '+(!n.readAt?'gn-unread':'')} key={n.id}>
     <button type="button" className="gn-open" disabled={busy} onClick={()=>void mark({id:n.id},n)}>
-     <span className={'gn-priority gn-'+n.priority.toLowerCase()}><Icon size={18}/></span><span className="gn-copy"><strong>{n.title}</strong><span>{n.message}</span><small>{moduleNames[n.module]??n.module} · {format(n.createdAt)}</small>{n.requiresAction?<small className="gn-action">Action required</small>:n.resolvedAt?<small>Resolved</small>:null}</span>{!n.readAt&&<span className="gn-dot" aria-label="Unread"/>}
-    </button>{!n.readAt&&<button type="button" className="gn-read icon-action" title="Mark as read" aria-label={'Mark '+n.title+' as read'} disabled={busy} onClick={()=>void mark({id:n.id})}><Check size={16}/></button>}
+     <span className={'gn-priority gn-'+n.priority.toLowerCase()}><Icon size={17} aria-hidden="true"/></span><span className="gn-copy"><strong>{n.title}</strong><span>{n.message}</span><small>{module?.label??n.module} · {format(n.createdAt)}</small>{n.requiresAction?<small className="gn-action">Action required</small>:n.resolvedAt?<small>Resolved</small>:null}</span>{!n.readAt&&<span className="gn-dot" role="img" aria-label="Unread"/>}
+    </button>
    </div>;})}
    {!error&&data&&!data.rows.length&&<div className="gn-empty"><Bell size={26}/><strong>{filter==='Unread'?'You’re all caught up':'No notifications yet'}</strong></div>}
   </div>
