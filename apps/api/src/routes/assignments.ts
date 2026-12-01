@@ -201,7 +201,7 @@ router.get('/lookups', run(async (_req, res) => {
   const [people, resources, branches] = await Promise.all([
     db.user.findMany({ where: { ...(authorized ? where : { branchId: actor.branchId }), ...memberScope(actor), active: true },
       select: { id: true, fullName: true, branchId: true }, orderBy: { fullName: 'asc' } }),
-    authorized ? db.resource.findMany({ where: { ...where,...resourceDepartmentScope(actor), status: 'AVAILABLE', branch: { active: true } },
+    authorized ? db.resource.findMany({ where: { ...where,...resourceDepartmentScope(actor), status: 'AVAILABLE', maintenanceIncidents:{none:{status:{in:['Open','In progress','Resolved']}}}, branch: { active: true } },
       select: { id: true, assetCode: true, name: true, condition: true, branchId: true },
       orderBy: { assetCode: 'asc' }, take: 500 }) : Promise.resolve([]),
     authorized ? db.branch.findMany({ where: { ...(isCentral(actor) ? {} : { id: actor.branchId }), active: true },
@@ -346,7 +346,7 @@ router.post('/', run(async (req, res) => {
       if (!recipient?.active || recipient.branchId !== branchId || !departmentMatches(actor,recipient.departmentId) || (departmentManager(actor)&&assets.some(x=>x.departmentId!==recipient.departmentId))) throw Error('INVALID_RECIPIENT');
       for (const asset of assets) {
         const updated = await tx.resource.updateMany({
-          where: { id: asset.id, status: 'AVAILABLE' }, data: { status: 'ASSIGNED',...(branch.kind==='OFFICE'||(branch.kind==='LEGACY'&&branch.code==='HEAD_OFFICE')?{departmentId:recipient.departmentId}:{} ) }
+          where: { id: asset.id, status: 'AVAILABLE',maintenanceIncidents:{none:{status:{in:['Open','In progress','Resolved']}}} }, data: { status: 'ASSIGNED',...(branch.kind==='OFFICE'||(branch.kind==='LEGACY'&&branch.code==='HEAD_OFFICE')?{departmentId:recipient.departmentId}:{} ) }
         });
         if (updated.count !== 1) throw Error('NOT_AVAILABLE');
         await resourceEvent(tx, asset, actor, 'ASSIGNMENT_ISSUED', 'ASSIGNED');
@@ -429,6 +429,7 @@ router.post('/:assignmentId/returns/request', run(async (req, res) => {
       for (const id of parsed.data.itemIds) {
         const item = assignment.items.find(x => x.id === id);
         if (!item || !(['ACCEPTED', 'ISSUE_REPORTED'] as AssignmentItemStatus[]).includes(item.status)) throw Error('INVALID_ITEM');
+        if(await tx.maintenanceIncident.count({where:{resourceId:item.resourceId,status:{in:['Open','In progress','Resolved']}}}))throw Error('INVALID_ITEM');
         const result = await tx.assignmentItem.updateMany({
           where: { id: item.id, status: item.status }, data: { status: 'RETURN_REQUESTED', returnRequestedAt: new Date() }
         });
@@ -487,6 +488,7 @@ router.post('/:assignmentId/transfers', run(async (req, res) => {
       const selected = parsed.data.itemIds.map(id => source.items.find(x => x.id === id));
       if (selected.some(x => !x || x.status !== 'ACCEPTED' || (departmentManager(actor)&&x.resource.departmentId!==recipient.departmentId))) throw Error('INVALID_ITEM');
       for (const item of selected) {
+        if(await tx.maintenanceIncident.count({where:{resourceId:item!.resourceId,status:{in:['Open','In progress','Resolved']}}}))throw Error('INVALID_ITEM');
         const changed = await tx.assignmentItem.updateMany({
           where: { id: item!.id, status: 'ACCEPTED' }, data: { status: 'TRANSFER_PENDING' }
         });

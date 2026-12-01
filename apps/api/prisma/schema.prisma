@@ -201,6 +201,8 @@ model Resource {
   usefulLifeMonths   Int?
   residualValue      Decimal?       @db.Decimal(18, 2)
   customFields       Json           @default("{}")
+  maintenanceIncidents MaintenanceIncident[]
+  maintenanceSchedules MaintenanceSchedule[]
   documents          ResourceDocument[]
   transferItems      BranchTransferItem[]
   assignmentItems    AssignmentItem[]
@@ -632,4 +634,83 @@ model LicenseSeat {
   assignedAt DateTime @default(now())
   releasedAt DateTime?
   @@index([licenseId, releasedAt])
+}
+
+model MaintenanceIncident {
+  id String @id @default(uuid())
+  number Int @unique @default(autoincrement())
+  resourceId String
+  resource Resource @relation(fields:[resourceId],references:[id],onDelete:Restrict)
+  issue String
+  priority String
+  description String
+  status String @default("Open")
+  originBranchId String
+  originDepartmentId String?
+  originBranchName String
+  originDepartmentName String?
+  previousStatus ResourceStatus
+  custodyItemId String?
+  reporterId String
+  reporterName String
+  assigneeId String?
+  assigneeName String?
+  channel String?
+  provider String?
+  estimatedCost Decimal? @db.Decimal(18,2)
+  estimatedCurrency String?
+  actualCost Decimal? @db.Decimal(18,2)
+  currency String?
+  resolution String?
+  condition String?
+  resolvedById String?
+  resolvedAt DateTime?
+  closedAt DateTime?
+  scheduleId String?
+  schedule MaintenanceSchedule? @relation(fields:[scheduleId],references:[id],onDelete:Restrict)
+  events MaintenanceEvent[]
+  evidence MaintenanceEvidence[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([resourceId,status])
+  @@index([assigneeId,status])
+  @@index([originBranchId,originDepartmentId])
+}
+model MaintenanceEvent {
+  id String @id @default(uuid())
+  incidentId String
+  incident MaintenanceIncident @relation(fields:[incidentId],references:[id],onDelete:Restrict)
+  actorId String
+  actorName String
+  action String
+  note String @default("")
+  createdAt DateTime @default(now())
+  @@index([incidentId,createdAt])
+}
+model MaintenanceEvidence {
+  id String @id @default(uuid())
+  incidentId String
+  incident MaintenanceIncident @relation(fields:[incidentId],references:[id],onDelete:Restrict)
+  filename String
+  mimeType String
+  byteSize Int
+  content Bytes
+  createdAt DateTime @default(now())
+  @@index([incidentId])
+}
+model MaintenanceSchedule {
+  id String @id @default(uuid())
+  resourceId String
+  resource Resource @relation(fields:[resourceId],references:[id],onDelete:Restrict)
+  task String
+  frequency String
+  customDays Int?
+  nextDue DateTime
+  ownerId String
+  ownerName String
+  active Boolean @default(true)
+  incidents MaintenanceIncident[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([resourceId,active])
 }

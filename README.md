@@ -18,7 +18,7 @@ GSpace is an internal enterprise resource-management application. This repositor
 5. Run `npm run dev` to start the web and API development servers.
 6. Open `http://localhost:5173` (API health: `http://localhost:4000/api/health`).
 
-**Implementation status:** Authentication, Administration Users/Roles/Organization, Resources, Assignments, Requests & Approvals, Transfers and Inventory are connected to PostgreSQL on this development branch. Other modules still display illustrative data. The application is **not yet production-ready**; functionality, backups, notifications, remaining modules and security hardening are being completed incrementally.
+**Implementation status:** Authentication, Administration Users/Roles/Organization, Resources, Assignments, Requests & Approvals, Transfers, Inventory and Licenses & Subscriptions are connected to PostgreSQL. This feature branch adds Maintenance integration for staging review; other modules still display illustrative data. The application is **not yet production-ready**; functionality, backups, notifications, remaining modules and security hardening are being completed incrementally.
 
 ## Repository layout
 
