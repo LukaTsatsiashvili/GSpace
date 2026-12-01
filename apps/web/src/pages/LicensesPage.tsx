@@ -6,7 +6,7 @@ import { AddLicenseDialog, LicenseDialog } from './LicensesDialogs';
 import { useToast } from '../components/toast';
 import './licenses.css';
 
-const statusOptions = ['All statuses', 'Active', 'Renewal soon', 'Expired'];
+const statusOptions = ['All statuses', 'Active', 'Renewal soon', 'Expired', 'Scheduled'];
 const typeOptions = ['All types', 'Individual', 'Multi-user', 'Device-bound'];
 
 function Status({ status }: { status: LicenseStatus }) {
@@ -22,7 +22,7 @@ function LicenseIdentity({ license }: { license: LicenseRecord }) {
 function Usage({ assigned, total }: { assigned: number; total: number }) {
   return <div className="lic-seat-meter"><strong>{assigned} / {total}</strong>
     <div className="lic-meter" role="progressbar" aria-label="Assigned seats" aria-valuenow={assigned} aria-valuemin={0} aria-valuemax={total}><span style={{ width: (total ? assigned / total * 100 : 0) + '%' }}/></div>
-    <small>{total - assigned} available</small>
+    <small>{total - assigned} unallocated</small>
   </div>;
 }
 
@@ -41,12 +41,12 @@ export default function LicensesPage() {
   useEffect(()=>{let live=true;licenseApi.list().then(d=>{if(live)setData(d);}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[]);
   async function refresh(){setLoading(true);setError('');try{setData(await licenseApi.list());}catch(e){setData(null);setActiveId(null);setAdding(false);setError(e instanceof Error?e.message:'License data unavailable');}finally{setLoading(false);}}
   const upcoming=licenses.filter(l=>l.renewal).sort((a,b)=>a.renewal!.localeCompare(b.renewal!));
-  const valid=licenses.filter(l=>l.status!=='Expired'&&l.activeScope);
+  const valid=licenses.filter(l=>l.status!=='Expired'&&l.status!=='Scheduled'&&l.activeScope);
   const assigned=licenses.reduce((s,l)=>s+l.assigned,0),capacity=licenses.reduce((s,l)=>s+l.total,0);
 
   const filtered = useMemo(() => licenses.filter(item => {
     const query = search.trim().toLowerCase();
-    return (!query || [item.code, item.name, item.vendor, item.owner, item.edition].some(value => value.toLowerCase().includes(query)))
+    return (!query || [item.code, item.name, item.vendor, item.owner, item.edition,item.branch,item.department??''].some(value => value.toLowerCase().includes(query)))
       && (status === 'All statuses' || item.status === status)
       && (type === 'All types' || item.model === type);
   }), [licenses, search, status, type]);
@@ -56,7 +56,7 @@ export default function LicensesPage() {
     setActiveId(license.id); setActiveView(view);
   }
   function keyOpen(event: KeyboardEvent<HTMLTableRowElement>, license: LicenseRecord) {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(license); }
+    if (event.target===event.currentTarget&&(event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(license); }
   }
   async function download(){setExporting(true);try{const ids=(tab==='All licenses'?filtered:tab==='Renewals'?upcoming:licenses).map(l=>l.id);if(!ids.length)throw Error('No records to export');await licenseApi.export(ids);toast.success('Export downloaded');}catch(e){toast.error(e instanceof Error?e.message:'Export failed');}finally{setExporting(false);}}
 
@@ -70,7 +70,7 @@ export default function LicensesPage() {
       <Card className="lic-stat"><div className="lic-stat-label"><span>Active licenses</span><span className="lic-stat-icon blue"><KeyRound size={19}/></span></div><strong>{valid.length}</strong><small>Across vendors and branches</small></Card>
       <Card className="lic-stat"><div className="lic-stat-label"><span>Renewals in 30 days</span><span className="lic-stat-icon amber"><CalendarClock size={19}/></span></div><strong>{licenses.filter(l=>l.status==='Renewal soon').length}</strong><small>Based on renewal dates</small></Card>
       <Card className="lic-stat"><div className="lic-stat-label"><span>Assigned seats</span><span className="lic-stat-icon green"><UsersRound size={19}/></span></div><strong>{assigned}<span> / {capacity}</span></strong><small>{capacity-assigned} unallocated seats</small></Card>
-      <Card className="lic-stat"><div className="lic-stat-label"><span>Annual forecast</span><span className="lic-stat-icon purple"><CreditCard size={19}/></span></div><strong>{forecast(valid)}</strong><small>Original currencies · fixed cycles</small></Card>
+      <Card className="lic-stat"><div className="lic-stat-label"><span>Annual run rate</span><span className="lic-stat-icon purple"><CreditCard size={19}/></span></div><strong>{forecast(valid)}</strong><small>Original currencies · fixed cycles</small></Card>
     </div>
 
     <Card className="lic-content">
@@ -87,17 +87,17 @@ export default function LicensesPage() {
             <td><LicenseIdentity license={item}/></td><td className="lic-muted">{item.model}</td><td><Usage assigned={item.assigned} total={item.total}/></td>
             <td><strong>{currencyText(item.amount, item.currency)}</strong><small>{item.billing}</small></td>
             <td><strong>{item.renewal || '—'}</strong><small>{item.autoRenew ? 'Auto-renew on' : 'Manual renewal'}</small></td>
-            <td className="lic-muted">{item.owner}</td><td><Status status={item.status}/></td>
+            <td className="lic-muted">{item.owner}<small>{item.branch}{item.department?' / '+item.department:''}</small></td><td><Status status={item.status}/></td>
             <td><button className="lic-row-action" type="button" aria-label={'Manage seats for ' + item.name} title="Manage seats"
               onClick={e => { e.stopPropagation(); open(item, 'seats'); }}><ArrowLeftRight size={17}/></button></td>
           </tr>)}</tbody>
         </table></div>
-        {!filtered.length && <div className="lic-empty">No matching licenses. Try changing the search or filters.</div>}
+        {!filtered.length && <div className="lic-empty">No matching licenses. Register a license or change the filters.</div>}
         <div className="lic-table-footer">{filtered.length} licenses · click any row for details</div>
       </>}
 
       {tab === 'Renewals' && <section className="lic-tab-panel">
-        <div className="lic-panel-heading"><div><h2>Renewal calendar & reminders</h2><p>Review upcoming and expired licenses by renewal date.</p></div>
+        <div className="lic-panel-heading"><div><h2>Renewal calendar</h2><p>Review upcoming and expired licenses by renewal date.</p></div>
           </div>
         <div className="lic-renewal-list">{upcoming.map(license => {
           return <button className="lic-renewal-row" type="button" key={license.id} onClick={() => open(license)}>
@@ -111,7 +111,7 @@ export default function LicensesPage() {
       {tab === 'Seat allocations' && <section>
         <div className="lic-panel-heading"><div><h2>Seat availability & assignments</h2><p>Individual users or devices are assigned without recipient confirmation.</p></div></div>
         <div className="lic-table-scroll"><table className="lic-table lic-allocation-table">
-          <thead><tr><th>LICENSE</th><th>ALLOCATED</th><th>AVAILABLE</th><th>ASSIGNMENT TYPE</th><th>OWNER</th><th aria-label="Actions"/></tr></thead>
+          <thead><tr><th>LICENSE</th><th>ALLOCATED</th><th>UNALLOCATED</th><th>ASSIGNMENT TYPE</th><th>OWNER</th><th aria-label="Actions"/></tr></thead>
           <tbody>{licenses.map(item => <tr key={item.id} tabIndex={0} role="button" onClick={() => open(item, 'seats')} onKeyDown={e => {if(e.key==='Enter'||e.key===' '){e.preventDefault();open(item,'seats');}}}>
             <td><LicenseIdentity license={item}/></td><td><strong>{item.assigned} / {item.total}</strong></td>
             <td className="lic-muted">{item.total - item.assigned}</td><td className="lic-muted">{item.model === 'Device-bound' ? 'Device' : item.model === 'Individual' ? 'Named user' : 'Named users'}</td>
@@ -124,7 +124,7 @@ export default function LicensesPage() {
         <div className="lic-panel-heading"><div><h2>License costs & recurring commitments</h2><p>Original currencies. These amounts are contracted costs, not verified payment transactions.</p></div></div>
         <div className="lic-table-scroll"><table className="lic-table lic-expense-table"><thead><tr><th>LICENSE</th><th>BILLING PERIOD</th><th>COST PER CYCLE</th><th>RENEWAL</th><th>STATUS</th></tr></thead><tbody>{licenses.map(item=><tr key={item.id}><td><LicenseIdentity license={item}/></td><td>{item.billing}</td><td>{currencyText(item.amount,item.currency)}</td><td>{item.renewal||'—'}</td><td><Status status={item.status}/></td></tr>)}</tbody></table></div>
         {!licenses.length&&<div className="lic-empty">No license costs recorded.</div>}
-        <div className="lic-table-footer">Annual forecast: {forecast(valid)} · Custom and one-time cycles excluded</div>
+        <div className="lic-table-footer">Annual run rate: {forecast(valid)} · Custom and one-time cycles excluded</div>
       </section>}
     </Card>
     {active&&data&&<LicenseDialog key={active.id} data={data} license={active} initialView={activeView} close={()=>setActiveId(null)} changed={refresh}/>}

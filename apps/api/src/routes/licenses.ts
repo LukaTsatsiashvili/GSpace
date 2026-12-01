@@ -3,7 +3,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod';
 import { db } from '../db.js';
 import { principal, requireAuth, type AuthPrincipal } from '../security/auth.js';
-import { departmentManager, departmentIds } from '../security/department-scope.js';
+import { departmentManager, departmentIds, resourceDepartmentScope } from '../security/department-scope.js';
 const router=Router();
 const central=(a:AuthPrincipal)=>['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(a.roleKey);
 const scope=(a:AuthPrincipal):Prisma.DigitalLicenseWhereInput=>central(a)?{}:departmentManager(a)?{branchId:a.branchId,departmentId:{in:departmentIds(a)},department:{branchId:a.branchId}}:{branchId:a.branchId};
@@ -18,7 +18,7 @@ const dateOnly=(d:Date)=>d.toISOString().slice(0,10);
 const atDate=(s:string)=>new Date(s+'T00:00:00Z');
 const day=86400000;
 const today=()=>dateOnly(new Date());
-const status=(d:Date|null)=>!d?'Active':dateOnly(d)<today()?'Expired':d.getTime()-atDate(today()).getTime()<=30*day?'Renewal soon':'Active';
+const status=(d:Date|null,start?:Date)=>start&&dateOnly(start)>today()?'Scheduled':!d?'Active':dateOnly(d)<today()?'Expired':d.getTime()-atDate(today()).getTime()<=30*day?'Renewal soon':'Active';
 const form=z.object({name,vendor:name,edition:z.string().trim().max(160).default(''),model:z.enum(['Individual','Multi-user','Device-bound']),total:z.number().int().min(1).max(100000),amount:z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),currency:z.enum(['GEL','USD','EUR']),billing:z.enum(['Monthly','Quarterly','Yearly','Custom','One-time']),start:date,renewal:date.nullable(),autoRenew:z.boolean(),branchId:id,departmentId:id.nullable(),ownerId:id}).strict().superRefine((v,ctx)=>{
  if(v.model==='Individual'&&v.total!==1)ctx.addIssue({code:'custom',message:'Individual licenses have one seat'});
  if(v.renewal&&v.renewal<v.start)ctx.addIssue({code:'custom',message:'Renewal cannot precede start'});
@@ -28,7 +28,7 @@ const include={branch:{select:{name:true,active:true}},department:{select:{name:
 type License=Prisma.DigitalLicenseGetPayload<{include:typeof include}>;
 const code=(n:number)=>'LIC-'+String(n).padStart(5,'0');
 const member=(l:{branchId:string;departmentId:string|null},v:{branchId:string;departmentId:string|null})=>l.branchId===v.branchId&&(!l.departmentId||l.departmentId===v.departmentId);
-function view(l:License){return {id:l.id,code:code(l.number),name:l.name,vendor:l.vendor,edition:l.edition,model:l.model,total:l.total,assigned:l.seats.filter(s=>!s.releasedAt).length,amount:l.amount.toString(),currency:l.currency,billing:l.billing,start:dateOnly(l.start),renewal:l.renewal?dateOnly(l.renewal):null,autoRenew:l.autoRenew,ownerId:l.ownerId,owner:member(l,l.owner)?l.owner.fullName:'Owner requires review',ownerNeedsReview:!l.owner.active||!member(l,l.owner),branchId:l.branchId,branch:l.branch.name,departmentId:l.departmentId,department:l.department?.name??null,status:status(l.renewal),updated:l.updatedAt.toISOString(),activeScope:l.branch.active&&(!l.department||l.department.active&&l.department.branchId===l.branchId),seats:l.seats.map(s=>({id:s.id,targetId:s.targetId,targetName:s.targetName,assignedAt:s.assignedAt.toISOString(),releasedAt:s.releasedAt?.toISOString()??null}))};}
+function view(l:License){return {id:l.id,code:code(l.number),name:l.name,vendor:l.vendor,edition:l.edition,model:l.model,total:l.total,assigned:l.seats.filter(s=>!s.releasedAt).length,amount:l.amount.toString(),currency:l.currency,billing:l.billing,start:dateOnly(l.start),renewal:l.renewal?dateOnly(l.renewal):null,autoRenew:l.autoRenew,ownerId:l.ownerId,owner:member(l,l.owner)?l.owner.fullName:'Owner requires review',ownerNeedsReview:!l.owner.active||!member(l,l.owner),branchId:l.branchId,branch:l.branch.name,departmentId:l.departmentId,department:l.department?.name??null,status:status(l.renewal,l.start),updated:l.updatedAt.toISOString(),activeScope:l.branch.active&&(!l.department||l.department.active&&l.department.branchId===l.branchId),seats:l.seats.map(s=>({id:s.id,targetId:s.targetId,targetName:s.targetName,assignedAt:s.assignedAt.toISOString(),releasedAt:s.releasedAt?.toISOString()??null}))};}
 async function audit(t:Prisma.TransactionClient,a:AuthPrincipal,action:string,details:object){await t.securityAuditEvent.create({data:{actorUserId:a.userId,action:'LICENSE_'+action,success:true,details:JSON.stringify(details)}});}
 async function load(t:Prisma.TransactionClient,a:AuthPrincipal,licenseId:string){const l=await t.digitalLicense.findFirst({where:{id:licenseId,...scope(a)},include});check(l,'License unavailable or outside your scope',404);return l;}
 async function validateOwner(t:Prisma.TransactionClient,v:{ownerId:string;branchId:string;departmentId:string|null}){check(await t.user.findFirst({where:{id:v.ownerId,active:true,branchId:v.branchId,...(v.departmentId?{departmentId:v.departmentId}:{})}}),'Choose an active owner in the selected location',400);}
@@ -45,7 +45,7 @@ router.get('/',run(async(_req,res)=>{
  db.branch.findMany({where:branchWhere,select:{id:true,name:true,code:true},orderBy:{name:'asc'}}),
  db.department.findMany({where:depWhere,select:{id:true,name:true,branchId:true},orderBy:{name:'asc'}}),
  db.user.findMany({where:{...locationWhere,active:true},select:{id:true,fullName:true,branchId:true,departmentId:true},orderBy:{fullName:'asc'}}),
- db.resource.findMany({where:{...locationWhere,resourceType:'Physical Asset',status:{notIn:['RETIRED','IN_TRANSFER']}},select:{id:true,name:true,assetCode:true,branchId:true,departmentId:true},orderBy:{name:'asc'}})
+ db.resource.findMany({where:{...locationWhere,...resourceDepartmentScope(a),resourceType:'Physical Asset',status:{notIn:['RETIRED','IN_TRANSFER']}},select:{id:true,name:true,assetCode:true,branchId:true,departmentId:true},orderBy:{name:'asc'}})
  ]);
  res.json({licenses:licenses.map(view),branches,departments,people,devices,departmentLead:departmentManager(a),canExport:a.permissions.includes('reports.export')});
 }));
@@ -72,7 +72,7 @@ router.post('/:id/seats',run(async(req,res)=>{
  await tx(async t=>{const l=await load(t,a,licenseId);writable(l);check(dateOnly(l.start)<=today()&&status(l.renewal)!=='Expired','License is not currently valid');check(l.seats.filter(s=>!s.releasedAt).length<l.total,'No available seats');check(!l.seats.some(s=>s.targetId===v.targetId&&!s.releasedAt),'Recipient already has a seat');
  const where={id:v.targetId,branchId:l.branchId,...(l.departmentId?{departmentId:l.departmentId}:{})};
  let targetName:string;
- if(l.model==='Device-bound'){const target=await t.resource.findFirst({where:{...where,resourceType:'Physical Asset',status:{notIn:['RETIRED','IN_TRANSFER']}}});check(target,'Choose an eligible physical resource in the same location',400);targetName=target.name+' · '+target.assetCode;}
+ if(l.model==='Device-bound'){const target=await t.resource.findFirst({where:{AND:[where,resourceDepartmentScope(a)],resourceType:'Physical Asset',status:{notIn:['RETIRED','IN_TRANSFER']}}});check(target,'Choose an eligible physical resource in the same location',400);targetName=target.name+' · '+target.assetCode;}
  else{const target=await t.user.findFirst({where:{...where,active:true}});check(target,'Choose an active employee in the same location',400);targetName=target.fullName;}
  const seat=await t.licenseSeat.create({data:{licenseId:l.id,targetId:v.targetId,targetName}});await t.digitalLicense.update({where:{id:l.id},data:{updatedAt:new Date()}});await audit(t,a,'SEAT_ASSIGNED',{licenseId:l.id,seatId:seat.id,targetId:v.targetId,targetName});});res.status(201).json({ok:true});
 }));

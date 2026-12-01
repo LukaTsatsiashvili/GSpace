@@ -58,14 +58,14 @@ export function AddLicenseDialog({data,close,changed,license}:Common&{license?:L
 }
 export function LicenseDialog({data,license,initialView,close,changed}:Common&{license:LicenseRecord;initialView:View}){
  const [view,setView]=useState<View>(initialView);const [target,setTarget]=useState('');const [release,setRelease]=useState<Seat|null>(null);const [reason,setReason]=useState('');const [busy,setBusy]=useState(false);const pending=useRef(false);const toast=useToast();
- useEscape(close,busy);
+ useEscape(close,busy||view==='renewal');
  if(view==='renewal')return <AddLicenseDialog data={data} license={license} close={close} changed={changed}/>;
  const people=data.people.filter(p=>inLocation(p,license.branchId,license.departmentId)).map(p=>({id:p.id,label:p.fullName}));
  const devices=data.devices.filter(p=>inLocation(p,license.branchId,license.departmentId)).map(p=>({id:p.id,label:p.name+' · '+p.assetCode}));
  const candidates=license.model==='Device-bound'?devices:people;
  const active=license.seats.filter(s=>!s.releasedAt);
  const available=candidates.filter(c=>!active.some(s=>s.targetId===c.id));
- const canAssign=license.activeScope&&license.status!=='Expired'&&license.start<=new Date().toISOString().slice(0,10)&&license.assigned<license.total;
+ const canAssign=license.activeScope&&license.status!=='Expired'&&license.status!=='Scheduled'&&license.start<=new Date().toISOString().slice(0,10)&&license.assigned<license.total;
  async function mutate(fn:()=>Promise<unknown>,msg:string){if(pending.current)return;pending.current=true;setBusy(true);try{await fn();toast.success(msg);setTarget('');setRelease(null);setReason('');await changed();}catch(e){toast.error(e instanceof Error?e.message:'Operation failed');}finally{pending.current=false;setBusy(false);}}
  return <div className="lic-overlay"><section className="lic-dialog lic-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="lic-dialog-title">
  <Header title={license.name} subtitle={license.code+' · '+license.vendor} close={close} busy={busy}/>

@@ -199,3 +199,8 @@
   .lic-footer-split{flex-direction:column}
 }
 @media(max-width:370px){.lic-stats{grid-template-columns:1fr}.lic-dialog-footer .ui-button{flex:1}}
+
+.lic-status-scheduled{background:var(--surface2);color:var(--muted);border:1px solid var(--border)}
+.lic-status-scheduled i{background:var(--muted)}
+.lic-form-error{color:var(--danger);font-size:12px;line-height:1.5}
+.lic-stat>strong{overflow-wrap:anywhere}

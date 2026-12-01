@@ -1222,6 +1222,12 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await licenseWrite(licensePath+'/seats/'+licenseSeat.id+'/release',both,{reason:'Repeat'})).status,404);
     assert.equal((await licenseWrite(licensePath+'/seats',both,{targetId:ownDeptEmployee.id})).status,201);
     assert.equal(await db.licenseSeat.count({where:{licenseId,releasedAt:null}}),1);
+    const licenseList=await fetch(base+'/api/v1/licenses',{headers:{cookie:both}});assert.equal(licenseList.status,200);
+    const licenseRows=await licenseList.json() as {licenses:{id:string;assigned:number;updated:string}[]};
+    const savedLicense=licenseRows.licenses.find(l=>l.id===licenseId);assert.ok(savedLicense);assert.equal(savedLicense.assigned,1);
+    const settings={name:'Integration software',vendor:'Vendor',edition:'Business',total:1,amount:'12.50',currency:'GEL',billing:'Yearly',renewal:'2099-02-01',autoRenew:true,ownerId:ownDeptEmployee.id,expectedUpdated:savedLicense.updated};
+    assert.equal((await licenseWrite(licensePath+'/settings',both,{...settings,expectedUpdated:'2020-01-01T00:00:00.000Z'})).status,409);
+    assert.equal((await licenseWrite(licensePath+'/settings',both,settings)).status,200);
     const licenseExport=await licenseWrite('/export',both,{ids:[licenseId]});assert.equal(licenseExport.status,200);assert.match(await licenseExport.text(),/Integration software/);
     assert.equal(await db.securityAuditEvent.count({where:{action:'LICENSE_SEAT_ASSIGNED'}}),2);
 
