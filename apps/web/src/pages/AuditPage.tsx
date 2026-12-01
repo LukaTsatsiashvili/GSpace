@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import {useEffect,useMemo,useRef,useState,type ReactNode,type KeyboardEvent} from 'react';
 import {ArrowDownToLine,ArrowLeftRight,Box,Filter,RefreshCw,X} from 'lucide-react';
 import {Button,Card,Input,PageHeader,SearchInput,SectionTabs,Select} from '../components/ui';
@@ -147,7 +148,7 @@ function RetentionPanel({data}:{data:Retention}){
       <div className="ad-retention-card"><span>Database storage</span><strong>{bytes(data.auditBytes+data.diagnosticBytes)}</strong><small>Audit: {bytes(data.auditBytes)} · Diagnostics: {bytes(data.diagnosticBytes)} (includes table indexes)</small></div></div>
     <div className="ad-retention-note">Automatic deletion is disabled. No retention or archival policy has been configured. Existing audit records cannot be edited or deleted from this module.</div></>;
 }
-export default function AuditPage(){
+export default function AuditPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const {user}=useAuth(),toast=useToast();
   const p=user.role.permissions,system=user.role.key==='SYSTEM_ADMIN'&&p.includes('security.view');
   const tabs:Tab[]=[...(p.includes('audit.view')?['Business Audit' as const]:[]),...(p.includes('security.view')?['Security Audit' as const]:[]),...(system?['Diagnostics','System Health','Retention'] as const:[])];
@@ -157,6 +158,7 @@ export default function AuditPage(){
   const [summary,setSummary]=useState<Summary|null>(null),[health,setHealth]=useState<Health|null>(null),[retention,setRetention]=useState<Retention|null>(null);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[summaryError,setSummaryError]=useState(''),[optionsError,setOptionsError]=useState('');
   const [advanced,setAdvanced]=useState(false),[detail,setDetail]=useState<Row|null>(null),[exporting,setExporting]=useState(false);
+  useNotificationTarget(notificationTarget,true,async(target,signal)=>{const kind:Category=target.entityType==='diagnostic'?'diagnostics':'security';const result=await auditApi.detail(kind,target.entityId,signal);if(!signal.aborted){setSelected(kind==='diagnostics'?'Diagnostics':'Security Audit');setDetail(result.event);}});
   const category=categoryOf(tab),canExport=p.includes('reports.export');
   const query=useMemo(()=>category?queryFor(category,filters,anchor):null,[category,filters,anchor]);
   const change=(key:keyof Filters,v:string)=>{setFilters(f=>({...f,[key]:v}));setPage(1);};

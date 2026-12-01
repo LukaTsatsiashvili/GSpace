@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import { OrganizationFilters,useOrganizationFilter } from '../components/OrganizationFilters';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, CheckCheck, ClipboardList, Clock3, Filter, Plus, X, ImagePlus, ArrowUp, ArrowDown, Trash2, Info } from 'lucide-react';
@@ -328,7 +329,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
       close={() => setResubmitOpen(false)} saved={async () => { close(); await refresh(); }}/>}
   </>;
 }
-export default function ApprovalsLive() {
+export default function ApprovalsLive({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const toast = useToast();
   const { user } = useAuth();
   const [tab,setTab] = useState<Tab>('My requests / reviews');
@@ -358,6 +359,7 @@ export default function ApprovalsLive() {
     finally { setLoading(false); }
   },[]);
   useEffect(() => { void reload(); }, [reload]);
+  useNotificationTarget(notificationTarget,!loading&&!!lookups,async(target,signal)=>{const result=await approvalsApi.details(target.entityId);if(!signal.aborted)setDetails(result.request);});
   const visible = useMemo(() => requests.filter(r => {
     const withinTab = tab !== 'My requests / reviews' || r.requesterId === user.id || r.reviews.some(v => v.reviewerId === user.id);
     const term = search.trim().toLowerCase();

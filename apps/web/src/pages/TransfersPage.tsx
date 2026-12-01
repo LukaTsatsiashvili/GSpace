@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import { OrganizationFilters,useOrganizationFilter } from '../components/OrganizationFilters';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, Box, Check, Clock3, Plus } from 'lucide-react';
@@ -14,7 +15,7 @@ function StatusPill({ status }: { status: TransferStatus }) {
   return <span className={'tr-status tr-' + status.toLowerCase().replace(/\s+/g, '-')}><span className="tr-status-dot"/>{status}</span>;
 }
 
-export default function TransfersPage() {
+export default function TransfersPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const [tab, setTab] = useState<TransferTab>('All transfers');
   const [search, setSearch] = useState('');
   const [destination, setDestination] = useState('All destinations');
@@ -29,6 +30,7 @@ export default function TransfersPage() {
   const toast=useToast();
   const reload=useCallback(async()=>{try{const [list,look]=await Promise.all([api.list(),api.lookups()]);setRows(list.transfers);setLookups(look);setActive(old=>old?list.transfers.find(t=>t.key===old.key)??null:null);}catch(e){toast.error(e instanceof Error?e.message:'Unable to load transfers');}finally{setLoading(false);}},[toast]);
   useEffect(()=>{void reload();},[reload]);
+  useNotificationTarget(notificationTarget,!loading&&!!lookups,async(target,signal)=>{const result=await api.one(target.entityId);if(!signal.aborted)setActive(result.transfer);});
   const destinationsFilter=['All destinations',...new Set(rows.map(t=>t.destination))];
   const done=()=>{setCreating(false);setReceipt(null);void reload();};
 

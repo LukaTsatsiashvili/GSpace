@@ -1,3 +1,4 @@
+import {useNotificationTarget,type NotificationTarget} from '../components/notification-target';
 import { OrganizationFilters,useOrganizationFilter } from '../components/OrganizationFilters';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, Box, Check, CheckCheck, Clock3, Plus, UsersRound, X } from 'lucide-react';
@@ -316,7 +317,7 @@ function AssignmentDrawer({ assignment, lookups, userId, close, done }: {
     </aside>
   </div>;
 }
-export default function AssignmentsPage() {
+export default function AssignmentsPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const { user } = useAuth();
   const toast = useToast();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -340,6 +341,7 @@ export default function AssignmentsPage() {
     } catch (e) { setError(errorText(e)); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  useNotificationTarget(notificationTarget,!loading,async(target,signal)=>{const result=await assignmentsApi.one(target.entityId);if(!signal.aborted)setSelected(result.assignment);});
   const done = (message: string) => {
     setSelected(null); setCreating(false); toast.success(message); void refresh();
   };

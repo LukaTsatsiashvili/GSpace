@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, Boxes, Menu, Moon, Sun, ArrowUpRight } from 'lucide-react';
+import { Boxes, Menu, Moon, Sun, ArrowUpRight } from 'lucide-react';
 import { modules, moduleGroups, moduleFromHash } from './modules';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs, SearchInput } from './components/ui';
 import OverviewPage from './pages/OverviewPage';
@@ -18,6 +18,8 @@ import AccountSecurityDialog from './pages/AccountSecurityDialog';
 import { ToastProvider, ToastViewport, useToast } from './components/toast';
 import { useAuth, canOpenModule } from './auth/AuthGate';
 import { LogOut } from 'lucide-react';
+import Notifications from './components/Notifications';
+import type {NotificationTarget} from './components/notification-target';
 
 type Theme = 'light' | 'dark';
 
@@ -34,6 +36,7 @@ function ModulePage({ label }: { label: string }) {
 function AppShell() {
   const { user, signOut } = useAuth();
   const toast = useToast();
+  const [notificationTarget,setNotificationTarget]=useState<NotificationTarget|undefined>();
   const [profileOpen, setProfileOpen] = useState(false);
   const [currentId, setCurrentId] = useState(() => moduleFromHash().id);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
@@ -66,13 +69,20 @@ function AppShell() {
       setCurrentId(current.id);
     }
   }, [current, currentId]);
+  useEffect(()=>{if(notificationTarget&&current?.id!==notificationTarget.module)setNotificationTarget(undefined);},[current?.id,notificationTarget]);
   function navigate(id: string) {
     if (!permittedModules.some(item => item.id === id)) return;
+    setNotificationTarget(undefined);
     window.location.hash = id;
     setCurrentId(id);
     setMenuOpen(false);
     setSearchOpen(false);
   }
+  function openNotification(target:Omit<NotificationTarget,'nonce'>){
+    if(!permittedModules.some(m=>m.id===target.module)){toast.warning('This module is no longer available.');return;}
+    navigate(target.module);setNotificationTarget({...target,nonce:Date.now()});
+  }
+  const targetFor=(id:string)=>notificationTarget?.module===id?notificationTarget:undefined;
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
@@ -109,11 +119,11 @@ function AppShell() {
         <div className="global-search"><SearchInput aria-label="Search modules" placeholder="Search modules..." value={sidebarSearch} onFocus={() => setSearchOpen(true)} onChange={(event) => { setSidebarSearch(event.target.value); setSearchOpen(true); }}/>{searchOpen && sidebarSearch && <div className="search-results">{filteredModules.length ? filteredModules.map(({id,label,icon:Icon})=><button key={id} onClick={()=>navigate(id)}><Icon size={15}/>{label}<ArrowUpRight size={13}/></button>) : <span>No matching modules</span>}</div>}</div>
         <button className="icon-action" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19}/> : <Moon size={19}/>}</button>
         <span className="header-divider"/>
-        <button className="icon-action" aria-label="Notifications (not yet connected)" disabled title="Notifications will be added with the backend workflows"><Bell size={19}/></button>
+        <Notifications key={user.id} onNavigate={openNotification}/>
         <button type="button" className="profile profile-action" aria-label="Open my profile and security" title="My profile and security" onClick={() => setProfileOpen(true)}><div className="profile-avatar">{user.fullName.trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase()}</div><div className="profile-text"><strong>{user.fullName}</strong><small>{user.role.name}</small></div></button>
         <button className="icon-action" aria-label="Sign out" title="Sign out" onClick={() => { void signOut().catch(() => toast.error('Could not sign out. Please try again.')); }}><LogOut size={19}/></button>
       </div></header>
-      <main className="content">{current.id === 'overview' ? <OverviewPage navigate={navigate} firstName={user.fullName.trim().split(/\s+/)[0]}/> : current.id === 'resources' ? <ResourcesPage/> : current.id === 'assignments' ? <AssignmentsPage/> : current.id === 'approvals' ? <ApprovalsPage/> : current.id === 'transfers' ? <TransfersPage/> : current.id === 'inventory' ? <InventoryPage/> : current.id === 'licenses' ? <LicensesPage/> : current.id === 'maintenance' ? <MaintenancePage/> : current.id === 'finance' ? <FinancePage/> : current.id === 'reports' ? <ReportsPage/> : current.id === 'audit' ? <AuditPage/> : current.id === 'administration' ? <AdministrationPage/> : <>
+      <main className="content">{current.id === 'overview' ? <OverviewPage navigate={navigate} firstName={user.fullName.trim().split(/\s+/)[0]}/> : current.id === 'resources' ? <ResourcesPage notificationTarget={targetFor('resources')}/> : current.id === 'assignments' ? <AssignmentsPage notificationTarget={targetFor('assignments')}/> : current.id === 'approvals' ? <ApprovalsPage notificationTarget={targetFor('approvals')}/> : current.id === 'transfers' ? <TransfersPage notificationTarget={targetFor('transfers')}/> : current.id === 'inventory' ? <InventoryPage notificationTarget={targetFor('inventory')}/> : current.id === 'licenses' ? <LicensesPage notificationTarget={targetFor('licenses')}/> : current.id === 'maintenance' ? <MaintenancePage notificationTarget={targetFor('maintenance')}/> : current.id === 'finance' ? <FinancePage/> : current.id === 'reports' ? <ReportsPage/> : current.id === 'audit' ? <AuditPage notificationTarget={targetFor('audit')}/> : current.id === 'administration' ? <AdministrationPage/> : <>
         <PageHeader eyebrow={`${current.group} / RESOURCE MANAGEMENT`} title={current.label} description={current.description}/>
         <ModulePage key={current.id} label={current.label}/>
         <div className="preview-notice"><Badge tone="blue">Development build</Badge><span>Visual shell and sample metrics only. All business operations require future authenticated API integration.</span></div>

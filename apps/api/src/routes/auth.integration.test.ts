@@ -15,6 +15,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
   try {
     const unauth = await fetch(base + '/api/v1/auth/me');
     assert.equal(unauth.status, 401);
+    assert.equal((await fetch(base+'/api/v1/notifications')).status,401);
     assert.equal((await fetch(base+'/api/v1/overview')).status,401);
 
     const csrfResponse = await fetch(base + '/api/v1/auth/csrf');
@@ -960,6 +961,15 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const approval = await db.approvalRequest.findUniqueOrThrow({ where: { code: approvalCode } });
     assert.equal(approval.status, 'PENDING');
     assert.equal(approval.beneficiaryId, employee.id);
+    const beforeNotice=await db.notification.findFirstOrThrow({where:{recipientId:adminIdentity.id,entityType:'approval',entityId:approval.id,activeKey:'review:0'}});
+    const noticeList=await fetch(base+'/api/v1/notifications?limit=50',{headers:{cookie:both}});
+    assert.equal(noticeList.status,200);
+    assert.ok((await noticeList.json() as {rows:{id:string}[]}).rows.some(n=>n.id===beforeNotice.id));
+    const markNotice=(cookie:string,id:string)=>fetch(base+'/api/v1/notifications/read',{method:'POST',headers:{cookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({id})});
+    assert.equal((await (await markNotice(managerCookies,beforeNotice.id)).json() as {updated:number}).updated,0);
+    assert.equal((await (await markNotice(both,beforeNotice.id)).json() as {updated:number}).updated,1);
+    assert.ok((await db.notification.findUniqueOrThrow({where:{id:beforeNotice.id}})).readAt);
+    assert.equal((await fetch(base+'/api/v1/notifications/read',{method:'POST',headers:{cookie:both,'content-type':'application/json'},body:JSON.stringify({all:true})})).status,403);
     // Manager cannot decide even a request with a back-office workflow.
     assert.equal((await approvalWrite('/' + approval.id + '/decision', managerCookies,
       { decision: 'APPROVED', comment: '' })).status, 403);
@@ -978,6 +988,10 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       where: { requestId: approval.id, step: 0, reviewerId: adminIdentity.id }
     });
     assert.equal(skippedOffice.status, 'SKIPPED');
+    assert.ok((await db.notification.findUniqueOrThrow({where:{id:beforeNotice.id}})).resolvedAt);
+    assert.equal(await db.notification.count({where:{recipientId:adminIdentity.id,entityId:approval.id,activeKey:'review:1'}}),1);
+    await db.$queryRaw`SELECT gspace_notify_sync('approval',${approval.id})::text`;
+    assert.equal(await db.notification.count({where:{recipientId:adminIdentity.id,entityId:approval.id,activeKey:'review:1'}}),1);
     // Second level ALL — both office reviewers must approve.
     assert.equal((await approvalWrite('/' + approval.id + '/decision', reviewerCookies,
       { decision: 'APPROVED', comment: '' })).status, 200);
@@ -985,6 +999,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
       { decision: 'APPROVED', comment: '' })).status, 200);
     assert.equal((await db.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } })).status, 'APPROVED');
+    assert.equal(await db.notification.count({where:{entityType:'approval',entityId:approval.id,activeKey:{not:null}}}),0);
+    assert.ok(await db.notification.findFirst({where:{entityType:'approval',entityId:approval.id,title:'Request approved'}}));
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
       { decision: 'APPROVED', comment: '' })).status, 409);
     assert.equal((await approvalWrite('/' + approval.id + '/cancel', managerCookies, {})).status, 409);
