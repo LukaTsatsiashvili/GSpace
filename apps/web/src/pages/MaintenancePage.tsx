@@ -1,140 +1,35 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
-import { ArrowDownToLine, ArrowLeftRight, Box, Plus } from 'lucide-react';
-import { Badge, Button, Card, PageHeader, SearchInput, SectionTabs, Select } from '../components/ui';
-import {
-  incidents, maintenanceTabs, priorityOptions, repairExpenses, schedules, statusOptions,
-  type Incident, type IncidentPriority, type IncidentStatus, type MaintenanceTab, type PreventiveSchedule
-} from './maintenance-data';
-import {
-  IncidentDetailsDrawer, MaintenanceNotice, PreventiveScheduleDialog, ReportIncidentDialog
-} from './MaintenanceDialogs';
+import {useEffect,useState} from 'react';
+import {ArrowDownToLine,ArrowLeftRight,Box,Plus,RefreshCw} from 'lucide-react';
+import {Button,Card,PageHeader,SearchInput,SectionTabs,Select} from '../components/ui';
+import {useToast} from '../components/toast';
+import {activeIncident,costLabel,dateLabel,exportMaintenance,maintenanceApi,totals,type Incident,type MaintenanceData,type Schedule} from './maintenance-api';
+import {IncidentLive,ReportLive,ScheduleLive} from './MaintenanceLiveDialogs';
 import './maintenance.css';
-
-function StatusPill({ status }: { status: IncidentStatus }) {
-  return <span className={'mt-pill mt-status-' + status.toLowerCase().replace(/\s+/g, '-')}><span className="mt-pill-dot"/>{status}</span>;
-}
-function PriorityPill({ priority }: { priority: IncidentPriority }) {
-  return <span className={'mt-pill mt-priority-' + priority.toLowerCase()}><span className="mt-pill-dot"/>{priority}</span>;
-}
-function IncidentIdentity({ incident }: { incident: Incident }) {
-  return <div className="mt-incident-identity"><span className="mt-square-icon"><Box size={18}/></span>
-    <div><strong>{incident.resource}</strong><small>{incident.id} · {incident.resourceId}</small></div></div>;
-}
-function openWithKeyboard(event: KeyboardEvent<HTMLTableRowElement>, callback: () => void) {
-  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); callback(); }
-}
-
-export default function MaintenancePage() {
-  const [tab, setTab] = useState<MaintenanceTab>('All incidents');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('All statuses');
-  const [priority, setPriority] = useState('All priorities');
-  const [incident, setIncident] = useState<Incident | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
-  const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [selectedSchedule, setSelectedSchedule] = useState<PreventiveSchedule | null>(null);
-  const [notice, setNotice] = useState('');
-
-  const rows = useMemo(() => incidents.filter(item => {
-    const query = search.trim().toLowerCase();
-    const matches = !query || [item.id, item.resource, item.resourceId, item.issue, item.reporter, item.branch, item.assignedTo]
-      .some(value => value.toLowerCase().includes(query));
-    return matches && (status === 'All statuses' || item.status === status)
-      && (priority === 'All priorities' || item.priority === priority)
-      && (tab !== 'My work' || item.assignedTo === 'IT Support');
-  }), [search, status, priority, tab]);
-
-  const clearFilters = () => { setSearch(''); setStatus('All statuses'); setPriority('All priorities'); };
-  const chooseTab = (next: MaintenanceTab) => { setTab(next); clearFilters(); };
-  const previewExport = () => setNotice('Sample incident and repair data is illustrative. Authenticated production records and the export API must be connected before a real file can be generated.');
-
-  function incidentTable() {
-    return <>
-      <div className="mt-toolbar">
-        <SearchInput className="mt-search" aria-label="Search maintenance incidents" value={search}
-          placeholder="Search asset, incident or reporter..." onChange={event => setSearch(event.target.value)}/>
-        <Select className="mt-filter" label="Filter incident status" value={status}
-          options={['All statuses', ...statusOptions]} onChange={setStatus}/>
-        <Select className="mt-filter" label="Filter incident priority" value={priority}
-          options={['All priorities', ...priorityOptions]} onChange={setPriority}/>
-        <span className="mt-toolbar-spacer"/><Button onClick={clearFilters}>Clear filters</Button>
-      </div>
-      <div className="mt-table-scroll"><table className="mt-table mt-incident-table">
-        <thead><tr><th>INCIDENT / RESOURCE</th><th>ISSUE</th><th>PRIORITY</th><th>REPORTED</th><th>ASSIGNED TO</th><th>STATUS</th><th aria-label="Open details"/></tr></thead>
-        <tbody>{rows.map(item => <tr key={item.id} role="button" tabIndex={0} aria-label={'Open details for ' + item.id}
-          onClick={() => setIncident(item)} onKeyDown={event => openWithKeyboard(event, () => setIncident(item))}>
-          <td><IncidentIdentity incident={item}/></td>
-          <td><strong>{item.issue}</strong><small>{item.branch}</small></td>
-          <td><PriorityPill priority={item.priority}/></td>
-          <td><strong>{item.reported}</strong><small>{item.reporter}</small></td>
-          <td><strong>{item.assignedTo}</strong></td>
-          <td><StatusPill status={item.status}/></td>
-          <td className="mt-table-action"><ArrowLeftRight size={17}/></td>
-        </tr>)}</tbody>
-      </table></div>
-      {!rows.length && <div className="mt-empty"><Box size={23}/><strong>No incidents match your filters</strong><span>Try a different keyword, status or priority.</span><Button onClick={clearFilters}>Clear filters</Button></div>}
-      <div className="mt-table-footer"><span>{rows.length} sample incident record{rows.length === 1 ? '' : 's'} · illustrative only</span><span>Select a row for details</span></div>
-    </>;
-  }
-
-  return <div className="mt-page">
-    <PageHeader eyebrow="RESOURCE LIFECYCLE / OPERATIONS" title="Maintenance & Incidents"
-      badgeLabel="UI concept · sample data"
-      description="Report issues, coordinate repairs, track service costs and plan preventive care."
-      actions={<><Button icon={<ArrowDownToLine size={16}/>} onClick={previewExport}>Export</Button>
-        <Button variant="primary" icon={<Plus size={16}/>} onClick={() => setReportOpen(true)}>Report incident</Button></>}/>
-    <div className="mt-summary">
-      <Card className="mt-stat"><div className="mt-stat-top"><span>Active incidents</span><span className="mt-stat-icon"><Box size={19}/></span></div><strong>8</strong><small>Across company assets</small></Card>
-      <Card className="mt-stat"><div className="mt-stat-top"><span>Critical issues</span><span className="mt-stat-icon"><Box size={19}/></span></div><strong>2</strong><small>Require immediate attention</small></Card>
-      <Card className="mt-stat"><div className="mt-stat-top"><span>Under maintenance</span><span className="mt-stat-icon"><Box size={19}/></span></div><strong>5</strong><small>Unavailable for new assignment</small></Card>
-      <Card className="mt-stat"><div className="mt-stat-top"><span>Service costs · month</span><span className="mt-stat-icon"><Box size={19}/></span></div><strong>₾ 1,290</strong><small>Recorded repair expenses</small></Card>
-    </div>
-
-    <Card className="mt-catalog">
-      <SectionTabs tabs={maintenanceTabs} selected={tab} onChange={value => chooseTab(value as MaintenanceTab)}/>
-      {(tab === 'All incidents' || tab === 'My work') && incidentTable()}
-      {tab === 'Preventive schedules' && <>
-        <div className="mt-panel-heading"><div><h2>Preventive care plans</h2></div>
-          <Button variant="primary" icon={<Plus size={16}/>} onClick={() => { setSelectedSchedule(null); setScheduleOpen(true); }}>New schedule</Button></div>
-        <div className="mt-schedule-list">{schedules.map(item =>
-          <button className="mt-schedule-row" type="button" key={item.id}
-            aria-label={'Preview maintenance schedule ' + item.task}
-            onClick={() => { setSelectedSchedule(item); setScheduleOpen(true); }}>
-            <span className="mt-square-icon"><Box size={17}/></span><span className="mt-schedule-text">
-              <strong>{item.task}</strong><small>{item.assetGroup}</small><small>{item.frequency} · Owner: {item.owner}</small>
-            </span>
-            <span className="mt-schedule-end"><span className={'mt-pill ' + (item.status === 'Due soon' ? 'mt-status-open' : 'mt-status-in-progress')}>
-              <span className="mt-pill-dot"/>{item.status}</span><small>Next: {item.nextService}</small></span>
-          </button>)}</div>
-        <div className="mt-table-footer">Planned maintenance creates an auditable service history once completed.</div>
-      </>}
-      {tab === 'Repair expenses' && <>
-        <div className="mt-expense-stats">
-          <Card><span>Total repair costs · month</span><strong>₾ 1,290</strong><small>Sample forecast</small></Card>
-          <Card><span>Completed interventions</span><strong>12</strong><small>Across branches</small></Card>
-          <Card><span>Average resolution cost</span><strong>₾ 108</strong><small>Illustrative only</small></Card>
-        </div>
-        <div className="mt-table-scroll"><table className="mt-table mt-expense-table">
-          <thead><tr><th>INCIDENT</th><th>ASSET</th><th>PROVIDER</th><th>AMOUNT</th><th>REPORTED</th><th aria-label="Open details"/></tr></thead>
-          <tbody>{repairExpenses.map(entry => {
-            const linked = incidents.find(item => item.id === entry.incidentId);
-            return <tr key={entry.incidentId} role="button" tabIndex={0} aria-label={'Open ' + entry.incidentId + ' details'}
-              onClick={() => { if (linked) setIncident(linked); }}
-              onKeyDown={event => openWithKeyboard(event, () => { if (linked) setIncident(linked); })}>
-              <td><strong>{entry.incidentId}</strong><small>{entry.issue}</small></td>
-              <td><strong>{entry.resource}</strong></td><td className="mt-muted">{entry.provider}</td>
-              <td><strong>{entry.currency === 'GEL' ? entry.amount + ' GEL' : (entry.currency === 'USD' ? '$' : '€') + entry.amount}</strong></td>
-              <td className="mt-muted">{entry.reported}</td><td className="mt-table-action"><ArrowLeftRight size={17}/></td>
-            </tr>;
-          })}</tbody>
-        </table></div>
-        <div className="mt-table-footer">Original currencies, providers and supporting invoices are kept in the asset history.</div>
-      </>}
-    </Card>
-    <div className="mt-preview-note"><Badge tone="blue">UI preview</Badge><span>These incident counts, costs, reminders and workflows are sample data. No production record is created or changed.</span></div>
-    {reportOpen && <ReportIncidentDialog close={() => setReportOpen(false)}/>}
-    {scheduleOpen && <PreventiveScheduleDialog initial={selectedSchedule} close={() => setScheduleOpen(false)}/>}
-    {incident && <IncidentDetailsDrawer incident={incident} close={() => setIncident(null)}/>}
-    {notice && <MaintenanceNotice title="Export preview" description={notice} close={() => setNotice('')}/>}
-  </div>;
+const tabs=['All incidents','My work','Preventive schedules','Repair expenses'];
+const statuses=['All statuses','Open','In progress','Resolved','Closed','Cancelled'];
+const priorities=['All priorities','Low','Medium','High','Critical'];
+function Pill({value,priority=false}:{value:string;priority?:boolean}){return <span className={'mt-pill mt-'+(priority?'priority-':'status-')+value.toLowerCase().replace(/\s+/g,'-')}><span className="mt-pill-dot"/>{value}</span>;}
+const err=(e:unknown)=>e instanceof Error?e.message:'Maintenance data unavailable';
+function scheduleStatus(s:Schedule){if(!s.active)return 'Inactive';if(s.incidentId)return 'In progress';const d=Date.parse(s.nextDue)-Date.parse(new Date().toISOString().slice(0,10));return d<0?'Overdue':d<=30*86400000?'Due soon':'Scheduled';}
+export default function MaintenancePage(){
+ const toast=useToast();const [data,setData]=useState<MaintenanceData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[tab,setTab]=useState(tabs[0]),[search,setSearch]=useState(''),[status,setStatus]=useState(statuses[0]),[priority,setPriority]=useState(priorities[0]),[activeId,setActiveId]=useState<string|null>(null),[report,setReport]=useState(false),[schedule,setSchedule]=useState(false),[busy,setBusy]=useState(false),[start,setStart]=useState<Schedule|null>(null);
+ useEffect(()=>{let live=true;maintenanceApi.list().then(d=>{if(live)setData(d);}).catch(e=>{if(live)setError(err(e));}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[]);
+ async function refresh(){setLoading(true);setError('');try{setData(await maintenanceApi.list());}catch(e){setData(null);setActiveId(null);setReport(false);setSchedule(false);setError(err(e));throw e;}finally{setLoading(false);}}
+ const rows=data?.incidents??[],open=rows.filter(activeIncident),expenses=rows.filter(r=>r.actualCost!==null&&r.status==='Closed'),month=new Date().toISOString().slice(0,7),monthly=expenses.filter(r=>r.closedAt?.startsWith(month));const selected=rows.find(r=>r.id===activeId);
+ const filtered=rows.filter(r=>(tab!=='My work'||r.assigneeId===data?.userId)&&(status===statuses[0]||r.status===status)&&(priority===priorities[0]||r.priority===priority)&&(!search.trim()||[r.code,r.resource,r.assetCode,r.issue,r.reporter,r.assignee??'',r.branch,r.department??''].some(s=>s.toLowerCase().includes(search.trim().toLowerCase()))));
+ function clear(){setSearch('');setStatus(statuses[0]);setPriority(priorities[0]);}
+ async function download(){setBusy(true);try{const ids=(tab==='Repair expenses'?expenses:filtered).map(r=>r.id);if(!ids.length)throw Error('No records to export');await exportMaintenance(ids);toast.success('Export downloaded');}catch(e){toast.error(err(e));}finally{setBusy(false);}}
+ async function startPlan(){if(!start)return;setBusy(true);try{const r=await maintenanceApi.startSchedule(start.id);setStart(null);toast.success('Scheduled incident reported');await refresh();setTab(tabs[0]);setActiveId(r.id);}catch(e){toast.error(err(e));}finally{setBusy(false);}}
+ function incidentTable(records:Incident[]){return <><div className="mt-toolbar"><SearchInput className="mt-search" aria-label="Search incidents" placeholder="Search asset, incident or reporter..." value={search} onChange={e=>setSearch(e.target.value)}/><Select className="mt-filter" label="Filter status" value={status} options={statuses} onChange={setStatus}/><Select className="mt-filter" label="Filter priority" value={priority} options={priorities} onChange={setPriority}/><span className="mt-toolbar-spacer"/><Button onClick={clear}>Clear filters</Button></div><div className="mt-table-scroll"><table className="mt-table mt-incident-table"><thead><tr><th>INCIDENT / RESOURCE</th><th>ISSUE</th><th>PRIORITY</th><th>REPORTED</th><th>ASSIGNED TO</th><th>STATUS</th><th aria-label="Details"/></tr></thead><tbody>{records.map(r=><tr key={r.id} role="button" tabIndex={0} onClick={()=>setActiveId(r.id)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setActiveId(r.id);}}}><td><div className="mt-incident-identity"><span className="mt-square-icon"><Box size={18}/></span><div><strong>{r.resource}</strong><small>{r.code} · {r.assetCode}</small></div></div></td><td><strong>{r.issue}</strong><small>{r.branch}{r.department?' / '+r.department:''}</small></td><td><Pill value={r.priority} priority/></td><td><strong>{dateLabel(r.reported)}</strong><small>{r.reporter}</small></td><td><strong>{r.assignee??'Unassigned'}</strong></td><td><Pill value={r.status}/></td><td className="mt-table-action"><ArrowLeftRight size={17}/></td></tr>)}</tbody></table></div>{!records.length&&<div className="mt-empty"><Box size={23}/><strong>{loading?'Loading incidents…':'No incidents found'}</strong><span>Report an incident or adjust your filters.</span></div>}<div className="mt-table-footer"><span>{records.length} incident records</span><span>Select a row for details</span></div></>;}
+ return <div className="mt-page"><PageHeader eyebrow="RESOURCE LIFECYCLE / OPERATIONS" title="Maintenance & Incidents" badgeLabel="Resource servicing" description="Report issues, coordinate repairs, track service costs and plan preventive care." actions={<><Button icon={<RefreshCw size={16}/>} aria-label="Refresh maintenance" title="Refresh maintenance" disabled={loading||busy} onClick={()=>{void refresh().catch(e=>toast.error(err(e)));}}/>{data?.canExport&&tab!=='Preventive schedules'&&<Button icon={<ArrowDownToLine size={16}/>} disabled={loading||busy} onClick={download}>Export</Button>}<Button variant="primary" icon={<Plus size={16}/>} disabled={!data||loading||busy} onClick={()=>setReport(true)}>Report incident</Button></>}/>
+ {error&&<p role="alert" className="mt-live-error">{error}</p>}{loading&&<p role="status">Loading maintenance data…</p>}
+ <div className="mt-summary">{[['Active incidents',String(open.length),'Across accessible resources'],['Critical issues',String(open.filter(r=>r.priority==='Critical').length),'Require attention'],['Under maintenance',String(open.filter(r=>r.status!=='Open').length),'Unavailable for new assignments'],['Service costs · month',data?.canCost?totals(monthly):'Restricted','Original currencies · closed incidents']].map(([title,value,caption])=><Card className="mt-stat" key={title}><div className="mt-stat-top"><span>{title}</span><span className="mt-stat-icon"><Box size={19}/></span></div><strong>{value}</strong><small>{caption}</small></Card>)}</div>
+ <Card className="mt-catalog"><SectionTabs tabs={tabs} selected={tab} onChange={v=>{setTab(v);clear();}}/>
+ {(tab==='All incidents'||tab==='My work')&&incidentTable(filtered)}
+ {tab==='Preventive schedules'&&<><div className="mt-panel-heading"><h2>Preventive care plans</h2><Button variant="primary" icon={<Plus size={16}/>} disabled={!data||loading} onClick={()=>setSchedule(true)}>New schedule</Button></div><div className="mt-schedule-list">{(data?.schedules??[]).map(s=><div className="mt-schedule-row" key={s.id}><span className="mt-square-icon"><Box size={17}/></span><span className="mt-schedule-text"><strong>{s.task}</strong><small>{s.resource} · {s.assetCode}</small><small>{s.frequency}{s.customDays?' ('+s.customDays+' days)':''} · Owner: {s.owner}</small></span><span className="mt-schedule-end"><Pill value={scheduleStatus(s)}/><small>Next: {s.nextDue}</small>{s.incidentId?<Button onClick={()=>setActiveId(s.incidentId)}>View incident</Button>:<Button disabled={!s.active||busy} onClick={()=>setStart(s)}>Start service</Button>}</span></div>)}</div>{!data?.schedules.length&&<div className="mt-empty"><Box size={23}/><strong>No preventive schedules</strong></div>}<div className="mt-table-footer">Verified closure advances the linked schedule from completion.</div></>}
+ {tab==='Repair expenses'&&(!data?.canCost?<div className="mt-empty"><strong>Financial permission required</strong><span>Service costs are restricted to authorized roles.</span></div>:<><div className="mt-expense-stats"><Card><span>Repair costs · month</span><strong>{totals(monthly)}</strong></Card><Card><span>Closed interventions with recorded cost</span><strong>{expenses.length}</strong></Card><Card><span>Total recorded costs</span><strong>{totals(expenses)}</strong></Card></div><div className="mt-table-scroll"><table className="mt-table mt-expense-table"><thead><tr><th>INCIDENT</th><th>RESOURCE</th><th>ISSUE</th><th>PROVIDER</th><th>ACTUAL COST</th><th>CLOSED</th></tr></thead><tbody>{expenses.map(r=><tr key={r.id} role="button" tabIndex={0} onClick={()=>setActiveId(r.id)} onKeyDown={e=>{if(e.key==='Enter')setActiveId(r.id);}}><td>{r.code}</td><td>{r.resource}</td><td>{r.issue}</td><td>{r.provider||r.channel||'—'}</td><td>{costLabel(r.actualCost,r.currency)}</td><td>{r.closedAt?dateLabel(r.closedAt):'—'}</td></tr>)}</tbody></table></div>{!expenses.length&&<div className="mt-empty">No recorded repair expenses</div>}</>)}
+ </Card>
+ {data&&report&&<ReportLive data={data} close={()=>setReport(false)} saved={async id=>{setReport(false);await refresh();setTab(tabs[0]);setActiveId(id);}}/>}{data&&schedule&&<ScheduleLive data={data} close={()=>setSchedule(false)} saved={async()=>{setSchedule(false);await refresh();}}/>}{data&&selected&&<IncidentLive key={selected.id} data={data} row={selected} close={()=>setActiveId(null)} saved={refresh}/>}
+ {start&&<div className="mt-notice-layer"><section className="mt-notice" role="alertdialog" aria-modal="true"><h2>Start scheduled service?</h2><p>{start.task} · {start.resource}. This creates an open incident for verification and service assignment.</p><div className="mt-live-actions"><Button disabled={busy} onClick={()=>setStart(null)}>Cancel</Button><Button variant="primary" disabled={busy} onClick={startPlan}>{busy?'Saving…':'Confirm'}</Button></div></section></div>}
+ </div>;
 }

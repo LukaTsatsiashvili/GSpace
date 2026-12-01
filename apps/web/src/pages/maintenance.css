@@ -161,3 +161,14 @@
   .mt-channel-options{grid-template-columns:1fr}
 }
 @media(max-width:380px){.mt-summary{grid-template-columns:1fr}.mt-dialog-footer .ui-button{flex:1}}
+
+.mt-live-error{color:var(--danger);font-size:12px;padding:10px 0}
+.mt-live-event{display:grid;gap:5px;padding:12px 0;border-bottom:1px solid var(--border);font-size:12px}
+.mt-live-event small{color:var(--muted);font-size:11px}
+.mt-live-event p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.mt-live-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.mt-upload-zone input[type=file]{max-width:100%;font-size:11px;margin-top:8px}
+.mt-status-cancelled,.mt-status-inactive{color:var(--muted);background:var(--surface2)}
+.mt-status-overdue{color:var(--danger);background:var(--surface2)}
+.mt-status-due-soon{color:var(--warning);background:var(--surface2)}
+.mt-stat strong,.mt-expense-stats strong{overflow-wrap:anywhere}
