@@ -3,9 +3,10 @@ export type InventoryItem = {id:string;code:string;name:string;category:string;u
 export type StorageLocation = {id:string;name:string;notes:string;branchId:string;branch:string;departmentId:string|null;department:string|null};
 export type MovementAction = 'RECEIVE'|'ISSUE'|'CORRECT';
 export type StockMovement = {id:string;date:string;action:MovementAction;item:string;code:string;stockId:string;branchId:string;branch:string;department:string|null;location:string;performer:string;recipient:string|null;context:string;quantity:number;unit:string;before:number;after:number};
-export type InventoryData = {stock:InventoryItem[];locations:StorageLocation[];movements:StockMovement[];totalMovements:number;issues:number;branches:{id:string;name:string;code:string;kind:string}[];departments:{id:string;name:string;branchId:string}[];people:{id:string;fullName:string;branchId:string;departmentId:string|null}[];departmentLead:boolean;canExport:boolean};
+export type InventoryData = {stockCategories:string[];stock:InventoryItem[];locations:StorageLocation[];movements:StockMovement[];totalMovements:number;issues:number;branches:{id:string;name:string;code:string;kind:string}[];departments:{id:string;name:string;branchId:string}[];people:{id:string;fullName:string;branchId:string;departmentId:string|null}[];departmentLead:boolean;canExport:boolean};
 export const measurementUnits=[{id:'pcs',label:'Piece (ცალი)'},{id:'m',label:'Meter (მეტრი)'},{id:'roll',label:'Roll (რულონი)'},{id:'pack',label:'Pack (შეკვრა)'},{id:'box',label:'Box (ყუთი)'},{id:'set',label:'Set (კომპლექტი)'},{id:'kg',label:'Kilogram (კილოგრამი)'},{id:'l',label:'Liter (ლიტრი)'}] as const;
-export const validMeasurementUnit=(unit:string)=>unit.trim().length<=120&&/^\p{L}[\p{L}\p{M} .\/-]*$/u.test(unit.trim());
+export const validMeasurementUnit=(unit:string)=>unit.trim().length<=120&&/^\p{L}[\p{L}\p{M} ]*$/u.test(unit.trim());
+export const sanitizeMeasurementUnit=(value:string)=>value.replace(/[^\p{L}\p{M} ]/gu,'');
 export const isLowStock = (item:InventoryItem) => item.onHand===0 || item.onHand<item.minimum;
 export const actionLabel:Record<MovementAction,string>={RECEIVE:'Stock received',ISSUE:'Consumables issued',CORRECT:'Stock corrected'};
 export const dateText=(date:string)=>new Date(date).toLocaleString();

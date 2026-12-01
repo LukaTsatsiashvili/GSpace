@@ -1146,6 +1146,14 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const stockBody={locationId:ownLocationId,name:'Receipt paper',category:'POS supplies',unit:'rolls',minimum:20};
     assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,locationId:otherLocationId})).status,404);
     assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,unit:'5 ცალი'})).status,400);
+    assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,category:'Unknown manual category'})).status,400);
+    assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,category:'POS supplies 123'})).status,400);
+    assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,unit:'roll/pack'})).status,400);
+    assert.equal((await inventoryWrite('/stock',leadCookies,{...stockBody,unit:'ცალი５'})).status,400);
+    const customUnitStock=await inventoryWrite('/stock',leadCookies,{...stockBody,name:'Custom unit test stock',category:'Other',unit:'საზომი ერთეული'});
+    assert.equal(customUnitStock.status,201);
+    const customUnitStockId=(await customUnitStock.json() as {id:string}).id;
+    assert.equal((await db.inventoryStock.findUniqueOrThrow({where:{id:customUnitStockId}})).unit,'საზომი ერთეული');
     const inventoryStockResponse=await inventoryWrite('/stock',leadCookies,stockBody);assert.equal(inventoryStockResponse.status,201);
     const inventoryStockId=(await inventoryStockResponse.json() as {id:string}).id;
     const stockPath='/stock/'+inventoryStockId;
@@ -1163,9 +1171,12 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const ledger=await db.inventoryMovement.findMany({where:{stockId:inventoryStockId}});
     assert.deepEqual(ledger.map(m=>m.quantity).sort((x,y)=>x-y),[-30,-5,100]);
     const inventoryList=await fetch(base+'/api/v1/inventory',{headers:{cookie:leadCookies}});assert.equal(inventoryList.status,200);
-    const inventoryRows=await inventoryList.json() as {stock:{id:string;onHand:number;minimum:number}[];locations:{id:string}[]};
+    const inventoryRows=await inventoryList.json() as {stockCategories:string[];stock:{id:string;onHand:number;minimum:number}[];locations:{id:string}[]};
     assert.deepEqual(inventoryRows.stock.find(s=>s.id===inventoryStockId)&&[inventoryRows.stock.find(s=>s.id===inventoryStockId)!.onHand,inventoryRows.stock.find(s=>s.id===inventoryStockId)!.minimum],[65,70]);
     assert.ok(!inventoryRows.locations.some(l=>l.id===otherLocationId));
+    assert.ok(inventoryRows.stockCategories.includes('POS supplies'));
+    assert.ok(inventoryRows.stockCategories.includes('Other'));
+    assert.ok(!inventoryRows.stockCategories.includes('Unknown manual category'));
     assert.equal((await inventoryWrite('/export',leadCookies,{type:'stock',ids:[inventoryStockId]})).status,403);
     const inventoryExport=await inventoryWrite('/export',both,{type:'stock',ids:[inventoryStockId]});assert.equal(inventoryExport.status,200);assert.match(await inventoryExport.text(),/Receipt paper/);
     const concurrentIssues=await Promise.all([inventoryWrite(stockPath+'/movements',leadCookies,mov('ISSUE',40,65,ownDeptEmployee.id)),inventoryWrite(stockPath+'/movements',leadCookies,mov('ISSUE',40,65,ownDeptEmployee.id))]);
@@ -1178,6 +1189,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const unitBody={unit:'roll',expectedUnit:'rolls',reason:'Correct the unit label'};
     assert.equal((await inventoryWrite(stockPath+'/unit',destinationCookies,unitBody)).status,404);
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,unit:'5 roll'})).status,400);
+    assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,unit:'roll!'})).status,400);
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,reason:''})).status,400);
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,unitBody)).status,200);
     const correctedStock=await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}});

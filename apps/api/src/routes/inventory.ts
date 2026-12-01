@@ -14,7 +14,8 @@ const id = z.string().uuid();
 const qty = z.number().int().min(0).max(1000000000);
 const name = z.string().trim().min(1).max(120);
 const reason = z.string().trim().min(1).max(2000);
-const measurementUnit = name.regex(/^\p{L}[\p{L}\p{M} .\/-]*$/u,'Enter a measurement unit without digits or quantities');
+const stockCategories = ["Cables & accessories","IT supplies","POS supplies","Office supplies","Printing","Electronics","Store supplies","Cleaning & hygiene","Packaging","Maintenance supplies","Safety supplies","Consumables","Other"] as const;
+const measurementUnit = name.regex(/^\p{L}[\p{L}\p{M} ]*$/u,'Enter a measurement unit using letters and spaces only');
 class InventoryError extends Error { constructor(public status:number,message:string){super(message);} }
 function check(ok:unknown,message:string,status=409): asserts ok {if(!ok)throw new InventoryError(status,message);}
 const run = (fn:(req:Request,res:Response)=>Promise<void>) => (req:Request,res:Response,next:NextFunction) => {void fn(req,res).catch(e=>{if(e instanceof InventoryError)res.status(e.status).json({error:{code:'INVENTORY_ERROR',message:e.message}});else if(e instanceof Prisma.PrismaClientKnownRequestError && ['P2002','P2003','P2034'].includes(e.code))res.status(409).json({error:{code:'INVENTORY_CONFLICT',message:'Duplicate record or concurrent change. Reload and retry.'}});else next(e);});};
@@ -46,7 +47,7 @@ router.get('/',run(async(_req,res)=>{
  db.department.findMany({where:departmentWhere,select:{id:true,name:true,branchId:true},orderBy:{name:'asc'}}),
  db.user.findMany({where:{active:true,branch:branchWhere,...(departmentManager(a)?{departmentId:{in:departmentIds(a)}}:{})},select:{id:true,fullName:true,branchId:true,departmentId:true},orderBy:{fullName:'asc'}})
  ]);
- res.json({locations:locations.map(l=>({id:l.id,name:l.name,notes:l.notes,branchId:l.branchId,branch:l.branch.name,departmentId:l.departmentId,department:l.department?.name??null})),stock:stock.map(stockView),movements:movements.map(movementView),totalMovements,issues,branches,departments,people,departmentLead:departmentManager(a),canExport:a.permissions.includes('reports.export')});
+ res.json({stockCategories,locations:locations.map(l=>({id:l.id,name:l.name,notes:l.notes,branchId:l.branchId,branch:l.branch.name,departmentId:l.departmentId,department:l.department?.name??null})),stock:stock.map(stockView),movements:movements.map(movementView),totalMovements,issues,branches,departments,people,departmentLead:departmentManager(a),canExport:a.permissions.includes('reports.export')});
 }));
 router.post('/locations',run(async(req,res)=>{
  const a=principal(res);const v=z.object({branchId:id,departmentId:id.nullable(),name,notes:z.string().trim().max(2000).default('')}).strict().parse(req.body);
@@ -59,8 +60,8 @@ router.post('/locations',run(async(req,res)=>{
  res.status(201).json({id:row.id});
 }));
 router.post('/stock',run(async(req,res)=>{
- const a=principal(res);const v=z.object({locationId:id,name,category:name,unit:measurementUnit,minimum:qty}).strict().parse(req.body);
- const row=await tx(async t=>{const l=await t.inventoryLocation.findFirst({where:{id:v.locationId,...activeScope(a)}});check(l,'Location unavailable or outside your scope',404);const s=await t.inventoryStock.create({data:v});await audit(t,a,'STOCK_CREATED',{stockId:s.id,locationId:l.id,name:s.name,minimum:s.minimum});return s;});
+ const a=principal(res);const v=z.object({locationId:id,name,category:z.enum(stockCategories),unit:measurementUnit,minimum:qty}).strict().parse(req.body);
+ const row=await tx(async t=>{const l=await t.inventoryLocation.findFirst({where:{id:v.locationId,...activeScope(a)}});check(l,'Location unavailable or outside your scope',404);const s=await t.inventoryStock.create({data:v});await audit(t,a,'STOCK_CREATED',{stockId:s.id,locationId:l.id,name:s.name,category:s.category,unit:s.unit,minimum:s.minimum});return s;});
  res.status(201).json({id:row.id});
 }));
 router.post('/stock/:id/minimum',run(async(req,res)=>{
