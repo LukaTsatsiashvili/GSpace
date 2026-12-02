@@ -1,3 +1,4 @@
+import { usePasswordMinimum } from './settings-api';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { Button, Input, SectionTabs } from '../components/ui';
@@ -21,6 +22,7 @@ async function changePassword(currentPassword: string, newPassword: string) {
 
 export default function AccountSecurityDialog({ close }: { close: () => void }) {
   const { user } = useAuth();
+  const minimum=usePasswordMinimum();
   const [tab, setTab] = useState('Profile');
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
@@ -51,8 +53,8 @@ export default function AccountSecurityDialog({ close }: { close: () => void }) 
     event.preventDefault();
     if (busy) return;
     if (!current) { setError('Enter your current password.'); return; }
-    if (password.length < 6 || password.length > 1024) {
-      setError('New password must contain 6–1024 characters.'); return;
+    if (password.length < minimum || password.length > 1024) {
+      setError('New password must contain '+minimum+'–1024 characters.'); return;
     }
     if (password === current) { setError('Choose a different password.'); return; }
     if (password !== confirm) { setError('New passwords do not match.'); return; }
@@ -109,12 +111,12 @@ export default function AccountSecurityDialog({ close }: { close: () => void }) 
             onChange={event => { setCurrent(event.target.value); setError(''); }}/>
           <label htmlFor="account-new-password">New password</label>
           <Input id="account-new-password" type={showPasswords ? 'text' : 'password'}
-            autoComplete="new-password" value={password} minLength={6} maxLength={1024} required
+            autoComplete="new-password" value={password} minLength={minimum} maxLength={1024} required
             onChange={event => { setPassword(event.target.value); setError(''); }}/>
-          <p className="account-security-hint">Use at least 6 characters. A longer, unique password is recommended.</p>
+          <p className="account-security-hint">Use at least {minimum} characters. A longer, unique password is recommended.</p>
           <label htmlFor="account-confirm-password">Confirm new password</label>
           <Input id="account-confirm-password" type={showPasswords ? 'text' : 'password'}
-            autoComplete="new-password" value={confirm} minLength={6} maxLength={1024} required
+            autoComplete="new-password" value={confirm} minLength={minimum} maxLength={1024} required
             onChange={event => { setConfirm(event.target.value); setError(''); }}/>
           <button type="button" className="account-security-visibility"
             onClick={() => setShowPasswords(value => !value)}>

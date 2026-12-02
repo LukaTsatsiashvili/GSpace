@@ -1,3 +1,4 @@
+import { useSettingsDefaults } from './settings-api';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ArrowDownToLine, FilePlus2, FileText, Trash2, X } from 'lucide-react';
 import { Button } from '../components/ui';
@@ -11,7 +12,6 @@ import './resource-documents.css';
 const MAX_DOCUMENTS = 20;
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 const MAX_BATCH_BYTES = 6 * 1024 * 1024;
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const accepted = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.docx,.xlsx';
 const allowedMimeTypes = new Set([
   'application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'text/csv',
@@ -33,6 +33,7 @@ export default function ResourceDocuments({
   context?: 'details' | 'edit'
 }) {
   const toast = useToast();
+  const {defaults,error:policyError}=useSettingsDefaults();
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<DocumentMeta | null>(null);
@@ -58,15 +59,16 @@ export default function ResourceDocuments({
     const chosen = Array.from(event.target.files ?? []);
     event.target.value = '';
     if (!chosen.length || busy || !canManage) return;
+    if(!defaults){setError(policyError||'Resource upload policy is still loading.');return;}
     setError('');
     if (chosen.length > 4 || chosen.length > remaining) {
       setError('Select up to 4 files at once (maximum 20 stored documents per resource).');
       return;
     }
-    if (chosen.some(file => file.size > MAX_FILE_BYTES || file.size === 0) ||
+    if (chosen.some(file => file.size > defaults.resourceDocumentMiB*1024*1024 || file.size === 0) ||
       chosen.reduce((sum, file) => sum + file.size, 0) > MAX_BATCH_BYTES ||
       totalBytes + chosen.reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_BYTES) {
-      setError('Limit: 2 MB per file, 6 MB per upload and 20 MB total per resource.');
+      setError('Limit: '+defaults.resourceDocumentMiB+' MiB per file, 6 MiB per upload and 20 MiB total per resource.');
       return;
     }
     if (chosen.some(file => file.type && !allowedMimeTypes.has(file.type))) {
@@ -115,7 +117,7 @@ export default function ResourceDocuments({
       <input ref={picker} className="rd-document-file" type="file" multiple
         accept={accepted} aria-label="Select resource documents"
         onChange={event => { void upload(event); }}/>
-      <Button icon={<FilePlus2 size={16}/>} disabled={busy || remaining <= 0}
+      <Button icon={<FilePlus2 size={16}/>} disabled={busy || remaining <= 0 || !defaults}
         onClick={() => picker.current?.click()}>
         {busy ? 'Saving...' : 'Add documents'}
       </Button>
@@ -149,7 +151,7 @@ export default function ResourceDocuments({
         'No documents are stored for this resource.'}</p>
     </div>}
     {canManage && <p className="rd-documents-limits">
-      PDF, JPG, PNG, WebP, TXT, CSV, DOCX or XLSX. Up to 4 per upload, 2 MB each, 20 documents / 20 MB total.
+      PDF, JPG, PNG, WebP, TXT, CSV, DOCX or XLSX. Up to 4 per upload, {defaults ? defaults.resourceDocumentMiB+' MiB each' : policyError||'loading per-file limit'}, 20 documents / 20 MiB total.
     </p>}
     {error && <p className="rd-documents-error" role="alert">{error}</p>}
 

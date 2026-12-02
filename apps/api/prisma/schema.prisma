@@ -754,3 +754,18 @@ model Notification {
   @@index([recipientId,readAt])
   @@index([entityType,entityId])
 }
+
+// Single global configuration row; fixed security invariants are not editable.
+model SystemSettings {
+  id String @id @default("global")
+  revision Int @default(0)
+  companyName String @default("GTEX")
+  defaultCurrency String @default("GEL")
+  defaultCondition String @default("Good")
+  licenseReminderDays Int @default(30)
+  maintenanceReminderDays Int @default(7)
+  sessionHours Int @default(8)
+  passwordMinimum Int @default(6)
+  resourceDocumentMiB Int @default(2)
+  updatedAt DateTime @updatedAt
+}

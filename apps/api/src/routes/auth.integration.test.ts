@@ -40,6 +40,34 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.ok(sessionCookie);
     const both = csrfCookie + '; ' + sessionCookie;
 
+    // Global settings: authenticated defaults, admin-only configuration, CSRF,
+    // validation, optimistic concurrency, real password policy and audit.
+    const settingsPath=base+'/api/v1/settings';
+    assert.equal((await fetch(settingsPath)).status,401);
+    const settingsRead=await fetch(settingsPath,{headers:{cookie:both}});
+    assert.equal(settingsRead.status,200);
+    const originalSettings=(await settingsRead.json()).settings;
+    const patchSettings=(revision:number,changes:object)=>fetch(settingsPath,{method:'PATCH',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({revision,changes})});
+    assert.equal((await fetch(settingsPath,{method:'PATCH',headers:{cookie:both,'content-type':'application/json'},body:JSON.stringify({revision:originalSettings.revision,changes:{passwordMinimum:12}})})).status,403);
+    assert.equal((await patchSettings(originalSettings.revision,{passwordMinimum:2})).status,400);
+    assert.equal((await patchSettings(originalSettings.revision,{unknown:true})).status,400);
+    const changedSettings=await patchSettings(originalSettings.revision,{companyName:'Integration Company',defaultCondition:'Fair',passwordMinimum:12,sessionHours:4,licenseReminderDays:14,maintenanceReminderDays:14,resourceDocumentMiB:1});
+    assert.equal(changedSettings.status,200);
+    const configured=(await changedSettings.json()).settings;
+    try{
+      assert.equal(configured.revision,originalSettings.revision+1);
+      assert.equal((await fetch(settingsPath+'/defaults',{headers:{cookie:both}}).then(r=>r.json())).defaultCondition,'Fair');
+      assert.equal((await fetch(base+'/api/v1/auth/password-policy').then(r=>r.json())).passwordMinimum,12);
+      assert.equal((await patchSettings(originalSettings.revision,{companyName:'Stale'})).status,409);
+      assert.equal((await fetch(base+'/api/v1/auth/change-password',{method:'POST',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({currentPassword:process.env.BOOTSTRAP_ADMIN_PASSWORD,newPassword:'short123'})})).status,400);
+      assert.ok(await db.securityAuditEvent.findFirst({where:{action:'ADMIN_SETTINGS_UPDATED',success:true}}));
+      const shortSession=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({email:process.env.BOOTSTRAP_ADMIN_EMAIL,password:process.env.BOOTSTRAP_ADMIN_PASSWORD})});
+      assert.equal(shortSession.status,200);
+      assert.match(shortSession.headers.get('set-cookie')??'',/Max-Age=14400/);
+    }finally{
+      const {companyName,defaultCurrency,defaultCondition,licenseReminderDays,maintenanceReminderDays,sessionHours,passwordMinimum,resourceDocumentMiB}=originalSettings;
+      assert.equal((await patchSettings(configured.revision,{companyName,defaultCurrency,defaultCondition,licenseReminderDays,maintenanceReminderDays,sessionHours,passwordMinimum,resourceDocumentMiB})).status,200);
+    }
     const me = await fetch(base + '/api/v1/auth/me', { headers: { cookie: both } });
     assert.equal(me.status, 200);
     const data = await me.json() as { user: { role: { key: string; permissions: string[] } } };
@@ -187,6 +215,16 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       purchasePrice: 1300.5, currency: 'GEL', supplier: 'Test Supplier',
       usefulLifeMonths: 36, residualValue: 100, customFields: { processor: 'Intel i7' }
     };
+    const uploadPolicy=await db.systemSettings.findUniqueOrThrow({where:{id:'global'}});
+    const narrowUpload=await patchSettings(uploadPolicy.revision,{resourceDocumentMiB:1});
+    assert.equal(narrowUpload.status,200);
+    const narrowRevision=(await narrowUpload.json()).settings.revision;
+    try {
+      const largeDocument={filename:'too-large.txt',mimeType:'text/plain',base64:Buffer.alloc(1024*1024+1,65).toString('base64')};
+      assert.equal((await resourceApi('/','POST',{...resourceTemplate,documents:[largeDocument]})).status,413);
+    } finally {
+      assert.equal((await patchSettings(narrowRevision,{resourceDocumentMiB:uploadPolicy.resourceDocumentMiB})).status,200);
+    }
     const badResource = await resourceApi('/', 'POST', {
       ...resourceTemplate, name: '', documents: []
     });
@@ -566,6 +604,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const managerSessionCookie = managerLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(managerSessionCookie);
     const managerCookies = csrfCookie + '; ' + managerSessionCookie;
+    assert.equal((await fetch(settingsPath,{headers:{cookie:managerCookies}})).status,403);
+    assert.equal((await fetch(settingsPath+'/defaults',{headers:{cookie:managerCookies}})).status,200);
+    assert.equal((await fetch(settingsPath,{method:'PATCH',headers:{cookie:managerCookies,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({revision:0,changes:{companyName:'Forbidden'}})})).status,403);
     assert.equal((await fetch(base+'/api/v1/audit/events?category=business',{headers:{cookie:managerCookies}})).status,403);
     assert.equal((await fetch(base+'/api/v1/audit/health',{headers:{cookie:managerCookies}})).status,403);
     assert.equal((await fetch(base+'/api/v1/overview',{headers:{cookie:managerCookies}})).status,403);

@@ -75,8 +75,8 @@ export function issueCsrfToken(_req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ csrfToken: token });
 }
-export function setSessionCookie(res: Response, token: string) {
-  res.cookie(sessionCookieName, token, { ...httpCookieSettings, maxAge: lifetimeMs });
+export function setSessionCookie(res: Response, token: string, maxAge = lifetimeMs) {
+  res.cookie(sessionCookieName, token, { ...httpCookieSettings, maxAge });
 }
 export function clearSessionCookie(res: Response) {
   res.clearCookie(sessionCookieName, httpCookieSettings);

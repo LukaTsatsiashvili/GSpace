@@ -21,6 +21,7 @@ import { csrfGuard } from './security/auth.js';
 import auditRouter from './routes/audit.js';
 import overviewRouter from './routes/overview.js';
 import notificationsRouter from './routes/notifications.js';
+import settingsRouter from './routes/settings.js';
 import { diagnosticObserver } from './security/diagnostics.js';
 
 export const app = express();
@@ -54,6 +55,7 @@ app.use('/api/v1/maintenance', maintenanceRouter);
 app.use('/api/v1/audit', auditRouter);
 app.use('/api/v1/overview', overviewRouter);
 app.use('/api/v1/notifications', notificationsRouter);
+app.use('/api/v1/settings', settingsRouter);
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API endpoint not found' } });
 });

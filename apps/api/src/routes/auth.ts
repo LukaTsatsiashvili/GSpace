@@ -1,3 +1,4 @@
+import { readSettings } from '../security/system-settings.js';
 import { canLoginUser,leadDepartments,leadAccessInclude,effectivePermissions } from '../security/organization-policy.js';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
@@ -24,6 +25,11 @@ const asyncRoute = (fn: (req: Request, res: Response) => Promise<void>) =>
   (req: Request, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
 
 router.get('/csrf', issueCsrfToken);
+router.get('/password-policy', asyncRoute(async (_req,res)=>{
+ const {passwordMinimum}=await readSettings();
+ res.setHeader('Cache-Control','no-store');
+ res.json({passwordMinimum});
+}));
 
 const activateSchema = z.object({
   token: z.string().min(32).max(256),
@@ -31,11 +37,13 @@ const activateSchema = z.object({
 }).strict();
 
 router.post('/activate', asyncRoute(async (req, res) => {
+  const {passwordMinimum}=await readSettings();
   const input = activateSchema.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ error: { code: 'INVALID_ACTIVATION', message: 'Invalid activation link or password policy' } });
     return;
   }
+  if(input.data.password.length<passwordMinimum){res.status(400).json({error:{code:'PASSWORD_POLICY',message:'Use at least '+passwordMinimum+' characters'}});return;}
   const now = new Date();
   const invitation = await db.accountInvitation.findUnique({
     where: { tokenHash: inviteTokenHash(input.data.token) },
@@ -118,15 +126,16 @@ router.post('/login', asyncRoute(async (req, res) => {
   await resetLoginThrottle(throttleKey);
   // Re-authentication rotates the session token; no session fixation.
   const token = randomSessionToken();
+  const sessionLifetimeMs=(await readSettings()).sessionHours * 60 * 60 * 1000;
   const session = await db.session.create({ data: {
     userId: user.id, tokenHash: hashSessionToken(token),
-    expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + sessionLifetimeMs),
     userAgent: (req.header('user-agent') || '').slice(0, 300)
   } });
   await db.securityAuditEvent.create({ data: {
     action: 'AUTH_LOGIN_SUCCESS', success: true, actorUserId: user.id, targetUserId: user.id
   } });
-  setSessionCookie(res, token);
+  setSessionCookie(res, token, sessionLifetimeMs);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ user: {
     id: user.id, email: user.email, fullName: user.fullName,
@@ -190,9 +199,10 @@ router.post('/sessions/revoke', requireAuth, asyncRoute(async (req, res) => {
 }));
 
 router.post('/change-password', requireAuth, asyncRoute(async (req, res) => {
+  const {passwordMinimum}=await readSettings();
   const input = passwordSchema.safeParse(req.body);
-  if (!input.success) {
-    res.status(400).json({ error: { code: 'PASSWORD_POLICY', message: 'New password must have 6–1024 characters' } });
+  if (!input.success || input.data.newPassword.length < passwordMinimum) {
+    res.status(400).json({ error: { code: 'PASSWORD_POLICY', message: 'New password must have '+passwordMinimum+'–1024 characters' } });
     return;
   }
   const auth = principal(res);

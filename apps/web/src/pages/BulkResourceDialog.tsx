@@ -1,3 +1,4 @@
+import { useSettingsDefaults, type Defaults } from './settings-api';
 import { useEffect, useState } from 'react';
 import { Boxes, ShieldCheck, X } from 'lucide-react';
 import { Button, Input, NumberInput, Select } from '../components/ui';
@@ -7,14 +8,15 @@ import './bulk-resource.css';
 
 const conditions: ResourceCondition[] = ['Excellent', 'Good', 'Fair', 'Damaged', 'Poor'];
 
-export default function BulkResourceDialog({ close, categories, branches, saved }: {
+function BulkResourceForm({ close, categories, branches, saved,defaults }: {
+  defaults:Defaults;
   close: () => void; categories: Category[]; branches: Branch[];
   saved: (message: string) => void
 }) {
   const [name, setName] = useState('');
   const [categoryName, setCategoryName] = useState(categories[0]?.name ?? '');
   const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
-  const [condition, setCondition] = useState<ResourceCondition>('Good');
+  const [condition, setCondition] = useState<ResourceCondition>(defaults.defaultCondition);
   const [quantity, setQuantity] = useState('5');
   const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState(false);
@@ -56,7 +58,7 @@ export default function BulkResourceDialog({ close, categories, branches, saved 
         name: name.trim(), category: category.name, branchId: branch.id,
         resourceType: 'Physical Asset', condition, status: 'AVAILABLE',
         location: '', description: '', warrantyEnd: null,
-        purchasePrice: null, currency: 'GEL', purchaseDate: null, supplier: '',
+        purchasePrice: null, currency: defaults.defaultCurrency, purchaseDate: null, supplier: '',
         usefulLifeMonths: null, residualValue: null, customFields: {}
       };
       const result = await resourceApi.bulk({ quantity: Number(quantity), template });
@@ -146,4 +148,10 @@ export default function BulkResourceDialog({ close, categories, branches, saved 
       </div>}
     </section>
   </div>;
+}
+
+export default function BulkResourceDialog(props:Omit<Parameters<typeof BulkResourceForm>[0],'defaults'>){
+ const {defaults,error}=useSettingsDefaults();
+ if(!defaults)return <div className="am-overlay am-center"><section className="am-modal am-form-modal" role="dialog" aria-label="Resource defaults"><div className="am-modal-body">{error||'Loading resource settings…'}</div><footer className="am-modal-footer"><Button onClick={props.close}>Close</Button></footer></section></div>;
+ return <BulkResourceForm {...props} defaults={defaults}/>;
 }

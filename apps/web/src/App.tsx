@@ -1,3 +1,4 @@
+import { settingsApi } from './pages/settings-api';
 import { useEffect, useMemo, useState } from 'react';
 import { Boxes, Menu, Moon, Sun, ArrowUpRight } from 'lucide-react';
 import { modules, moduleGroups, moduleFromHash } from './modules';
@@ -36,6 +37,8 @@ function ModulePage({ label }: { label: string }) {
 function AppShell() {
   const { user, signOut } = useAuth();
   const toast = useToast();
+  const [companyName,setCompanyName]=useState('');
+  useEffect(()=>{let live=true;const refresh=()=>{void settingsApi.defaults().then(v=>{if(live)setCompanyName(v.companyName);}).catch(()=>{});};refresh();window.addEventListener('gspace-settings-changed',refresh);return()=>{live=false;window.removeEventListener('gspace-settings-changed',refresh);};},[user.id]);
   const [notificationTarget,setNotificationTarget]=useState<NotificationTarget|undefined>();
   const [profileOpen, setProfileOpen] = useState(false);
   const [currentId, setCurrentId] = useState(() => moduleFromHash().id);
@@ -103,7 +106,7 @@ function AppShell() {
   return <div className={`app ${theme}${current.id==='administration'?' admin-scroll-shell':''}`}>
     {menuOpen && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
     <aside className={`sidebar ${menuOpen ? 'opened' : ''}`} aria-label="Application sidebar">
-      <div className="brand"><div className="brand-mark"><Boxes size={22}/></div><div><strong>GSpace</strong><small>ENTERPRISE HUB</small></div></div>
+      <div className="brand"><div className="brand-mark"><Boxes size={22}/></div><div><strong>GSpace</strong><small>{companyName||'ENTERPRISE HUB'}</small></div></div>
       <nav className="sidebar-nav" aria-label="Primary navigation">
         {moduleGroups.map(group => {
           const items = filteredModules.filter(item => item.group === group);
@@ -112,7 +115,7 @@ function AppShell() {
         })}
         {!filteredModules.length && <p className="sidebar-no-results">No matching modules</p>}
       </nav>
-      <div className="sidebar-note"><strong>Development build</strong><p>Operational modules and Overview use real data. Finance, Reports and Settings remain UI previews.</p></div>
+      <div className="sidebar-note"><strong>Development build</strong><p>Operational modules and Overview use real data. Finance and Reports remain UI previews.</p></div>
     </aside>
     <div className="main-area">
       <header className="topbar"><div className="breadcrumbs"><button className="mobile-menu icon-action" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={20}/></button><span>Workspace</span><span className="breadcrumb-chevron">›</span><strong>{current.label}</strong></div><div className="top-actions">
