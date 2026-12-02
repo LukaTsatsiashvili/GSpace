@@ -89,6 +89,10 @@ function safeSnapshot(value:unknown):Record<string,string|number|boolean|null>{
   return Object.fromEntries(Object.entries(value).filter(([k,v])=>safeKeys.has(k)&&(v===null||typeof v==='boolean'||typeof v==='number'||typeof v==='string'&&safeTextKeys.has(k)&&v.length<=150)));
 }
 function snapshot(value:unknown,module:string,action:string){
+  if(module==='Administration'&&action==='ADMIN_SETTINGS_UPDATED'&&value&&typeof value==='object'&&!Array.isArray(value)){
+    const allowed=new Set(['companyName','defaultCurrency','defaultCondition','licenseReminderDays','maintenanceReminderDays','sessionHours','passwordMinimum','resourceDocumentMiB']);
+    return Object.fromEntries(Object.entries(value).filter(([k,v])=>allowed.has(k)&&(typeof v==='number'||typeof v==='string'&&v.length<=120)));
+  }
   if(module==='Inventory'&&(typeof value==='number'||typeof value==='string'&&action==='INVENTORY_UNIT_CORRECTED'&&value.length<=100))return {value};
   return safeSnapshot(value);
 }

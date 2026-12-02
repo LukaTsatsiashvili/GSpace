@@ -1,3 +1,4 @@
+import { usePasswordMinimum } from '../pages/settings-api';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Boxes, Eye, EyeOff, LogIn, ShieldCheck } from 'lucide-react';
 import { Button, Input } from '../components/ui';
@@ -114,6 +115,7 @@ function Login({ onLogin }: { onLogin: (user: AuthUser) => void }) {
 }
 
 function ActivateAccount({ token, done }: { token: string; done: () => void }) {
+  const minimum=usePasswordMinimum();
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [pending, setPending] = useState(false);
@@ -122,7 +124,7 @@ function ActivateAccount({ token, done }: { token: string; done: () => void }) {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (password.length < 6) { setError('Use a password with at least 6 characters.'); return; }
+    if (password.length < minimum) { setError('Use a password with at least '+minimum+' characters.'); return; }
     if (password !== repeat) { setError('Passwords do not match.'); return; }
     setPending(true); setError('');
     try {
@@ -145,10 +147,10 @@ function ActivateAccount({ token, done }: { token: string; done: () => void }) {
       <form onSubmit={submit} className="auth-form">
         <label htmlFor="new-account-password">New password</label>
         <Input id="new-account-password" type="password" autoComplete="new-password"
-          minLength={6} maxLength={1024} required value={password} onChange={e=>setPassword(e.target.value)}/>
+          minLength={minimum} maxLength={1024} required value={password} onChange={e=>setPassword(e.target.value)}/>
         <label htmlFor="confirm-account-password">Confirm new password</label>
         <Input id="confirm-account-password" type="password" autoComplete="new-password"
-          minLength={6} required value={repeat} onChange={e=>setRepeat(e.target.value)}/>
+          minLength={minimum} required value={repeat} onChange={e=>setRepeat(e.target.value)}/>
         {error && <p className="auth-message" role="alert">{error}</p>}
         <Button type="submit" variant="primary" disabled={pending}>
           {pending ? 'Saving...' : 'Activate account'}

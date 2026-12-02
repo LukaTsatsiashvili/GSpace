@@ -1,3 +1,4 @@
+import { useSettingsDefaults, type Defaults } from './settings-api';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Download, ShieldCheck, Wallet, X } from 'lucide-react';
 import { Button, Input, NumberInput, Select, Textarea } from '../components/ui';
@@ -40,17 +41,17 @@ function Notice({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return <div className="nw-notice"><span>{icon}</span><p>{children}</p></div>;
 }
 function dateOnly(value?: string | null) { return value?.slice(0, 10) ?? ''; }
-function initialForm(branches: Branch[], categories: Category[], resource?: ResourceRecord | null): FormData {
+function initialForm(branches: Branch[], categories: Category[], resource: ResourceRecord | null | undefined, defaults:Defaults): FormData {
   return {
     name: resource?.name ?? '',
     category: resource?.category ?? (categories.find(c => c.name === 'Laptop')?.name ?? categories[0]?.name ?? ''),
-    condition: resource?.condition ?? 'Good',
+    condition: resource?.condition ?? defaults.defaultCondition,
     type: resource?.resourceType ?? 'Physical Asset',
     notes: resource?.description ?? '',
     branch: resource?.branchId ?? branches[0]?.id ?? '',department:resource?.departmentId??'',
     location: resource?.location ?? '', serial: resource?.serialNumber ?? '',
     warranty: dateOnly(resource?.warrantyEnd),
-    price: resource?.purchasePrice ?? '', currency: (resource?.currency as FormData['currency']) ?? 'GEL',
+    price: resource?.purchasePrice ?? '', currency: (resource?.currency as FormData['currency']) ?? defaults.defaultCurrency,
     purchaseDate: dateOnly(resource?.purchaseDate),
     supplier: resource?.supplier ?? '', usefulLife: String(resource?.usefulLifeMonths ?? ''),
     residual: resource?.residualValue ?? '',
@@ -58,8 +59,9 @@ function initialForm(branches: Branch[], categories: Category[], resource?: Reso
   };
 }
 
-export default function NewResourceDialog({ close, branches, categories, departments=[],resource, saved,
-  onDocumentsChange }: {
+function NewResourceForm({ close, branches, categories, departments=[],resource, saved,
+  onDocumentsChange,defaults }: {
+  defaults:Defaults;
   close: () => void; branches: Branch[]; categories: Category[];departments?:ResourceDepartment[];
   resource?: ResourceRecord | null; saved: (assetCode: string) => void;
   onDocumentsChange?: (resource: ResourceRecord) => void
@@ -68,7 +70,7 @@ export default function NewResourceDialog({ close, branches, categories, departm
   const canFinance = user.role.permissions.includes('finance.edit');
   const editing = !!resource;
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState<FormData>(() => initialForm(branches, categories, resource));
+  const [form, setForm] = useState<FormData>(() => initialForm(branches, categories, resource, defaults));
   const [customFields, setCustomFields] = useState<Record<string, string>>(() =>
     resource?.customFields ?? {});
   const [files, setFiles] = useState<File[]>([]);
@@ -313,4 +315,10 @@ export default function NewResourceDialog({ close, branches, categories, departm
       </footer>
     </section>
   </div>;
+}
+
+export default function NewResourceDialog(props:Omit<Parameters<typeof NewResourceForm>[0],'defaults'>){
+ const {defaults,error}=useSettingsDefaults();
+ if(!defaults)return <div className="am-overlay am-center"><section className="am-modal am-form-modal" role="dialog" aria-label="Resource defaults"><div className="am-modal-body">{error||'Loading resource settings…'}</div><footer className="am-modal-footer"><Button onClick={props.close}>Close</Button></footer></section></div>;
+ return <NewResourceForm {...props} defaults={defaults}/>;
 }

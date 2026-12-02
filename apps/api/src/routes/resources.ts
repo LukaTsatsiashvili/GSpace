@@ -1,3 +1,4 @@
+import { readSettings } from '../security/system-settings.js';
 import { departmentManager,resourceDepartmentScope } from '../security/department-scope.js';
 import { Prisma, ResourceStatus } from '@prisma/client';
 import { Router, type Request, type Response, type NextFunction } from 'express';
@@ -100,7 +101,8 @@ function allowEdit(_req: Request, res: Response, next: NextFunction) {
   next();
 }
 type Upload = { filename: string; mimeType: string; content: Buffer };
-function decodeDocuments(files: ResourceInput['documents']): Upload[] {
+async function decodeDocuments(files: ResourceInput['documents']): Promise<Upload[]> {
+  const {resourceDocumentMiB}=await readSettings();
   let total = 0;
   return files.map(file => {
     if (/[\\/\x00-\x1f]/.test(file.filename) || !/^[\p{L}\p{N}._ ()-]+$/u.test(file.filename)) throw Error('INVALID_DOCUMENT');
@@ -113,7 +115,7 @@ function decodeDocuments(files: ResourceInput['documents']): Upload[] {
     if (!allowed[file.mimeType]?.some(ext => file.filename.toLowerCase().endsWith(ext))) throw Error('INVALID_DOCUMENT');
     if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.base64)) throw Error('INVALID_DOCUMENT');
     const content = Buffer.from(file.base64, 'base64');
-    if (!content.length || content.length > 2 * 1024 * 1024) throw Error('DOCUMENT_TOO_LARGE');
+    if (!content.length || content.length > resourceDocumentMiB * 1024 * 1024) throw Error('DOCUMENT_TOO_LARGE');
     total += content.length;
     if (total > 6 * 1024 * 1024) throw Error('DOCUMENT_TOO_LARGE');
     const signature = file.mimeType === 'application/pdf' ? content.subarray(0, 5).toString('ascii') === '%PDF-' :
@@ -338,7 +340,7 @@ router.post('/:resourceId/documents', allowEdit, run(async (req, res) => {
   }
   const actor = principal(res);
   try {
-    const incoming = decodeDocuments(parsed.data.documents);
+    const incoming = await decodeDocuments(parsed.data.documents);
     const updated = await withRetry(async tx => {
       const resource = await tx.resource.findUnique({ where: { id: req.params.resourceId } });
       if (!resource || !canAccessBranch(actor.roleKey, actor.branchId, resource.branchId)) {
@@ -457,7 +459,7 @@ router.post('/', allowCreate, run(async (req, res) => {
   if (!parsed.success) { fail(res, 400, 'INVALID_INPUT', 'Check the resource details and file information'); return; }
   const actor = principal(res);
   try {
-    const documents = decodeDocuments(parsed.data.documents);
+    const documents = await decodeDocuments(parsed.data.documents);
     const created = await withRetry(async tx => {
       await validate(tx, parsed.data, actor);
       const [code] = await reserveIds(tx, 1);

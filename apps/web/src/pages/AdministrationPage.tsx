@@ -14,7 +14,7 @@ export default function AdministrationPage() {
   const permissions = user.role.permissions;
   const canUsers = permissions.includes('users.manage');
   const canRoles = permissions.includes('roles.manage');
-  const canSettings = permissions.includes('settings.manage');
+  const canSettings = user.role.key === 'SYSTEM_ADMIN' && permissions.includes('settings.manage');
   const canAudit = permissions.includes('audit.view');
   const availableTabs = tabs.filter(tab =>
     tab === 'Roles & Permissions' ? canRoles :
@@ -32,7 +32,7 @@ export default function AdministrationPage() {
 
   return <div className="am-page">
     <PageHeader eyebrow="SYSTEM / ORGANIZATION CONTROL" title="Administration"
-      badgeLabel="Users, Roles & Organization connected · Settings preview"
+      badgeLabel="Users, Roles, Organization & Settings connected"
       description="Manage organization users, access roles, branches, departments and resource policies."
       actions={<>
         {canAudit && <Button icon={<Clock3 size={16}/>} onClick={() => { window.location.hash = 'audit'; }}>
@@ -60,7 +60,7 @@ export default function AdministrationPage() {
       {tab === 'Settings' && canSettings && <AdministrationSettings/>}
     </Card>
     <div className="am-preview-caption"><Badge tone="blue">Development build</Badge>
-      <span>Users, Roles, Branches and Departments use PostgreSQL. Settings are still a design preview.</span>
+      <span>Users, Roles, Branches, Departments and Settings use PostgreSQL.</span>
     </div>
   </div>;
 }
