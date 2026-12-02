@@ -20,7 +20,7 @@ Existing accounts and password hashes remain valid; lowering the minimum does no
 - **Administrator reset:** Administration → Users → select an account → Reset password. An authorized administrator provides an audit reason and issues a one-time reset link. Existing sessions are revoked, and sign-in is disabled until the new password is set. This is an administrator-managed fallback if the user forgets their password.
 - **Link security:** Activation links expire in 60 minutes and reset links in 15 minutes, are single-use and are invalidated after successful redemption. The token is hashed in PostgreSQL.
 
-**Important:** local development can display a link once. In `NODE_ENV=production`, invitation/reset generation is deliberately disabled until a secure delivery provider is configured. **No email is currently sent.** Do not expose links in public logs or chat messages.
+**Important:** manual delivery is supported in HTTPS production. Links are revealed once to authorized administrators. No email is sent. Verify recipient identity and share privately; never expose links in logs or group messages.
 
 ## API and security
 

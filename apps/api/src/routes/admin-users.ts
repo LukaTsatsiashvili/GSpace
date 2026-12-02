@@ -165,7 +165,7 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
   const input = parsed.data;
   const target = await db.user.findUnique({ where: { id: userId.data }, include: { role: true } });
   if (!target) { failure(res, 404, 'NOT_FOUND', 'User not found'); return; }
-  if (!allowedToManageTarget(actor, target) || !await assignableRole(target.roleId,actor)) { failure(res, 403, 'FORBIDDEN', 'Cannot manage this user'); return; }
+  if (!allowedToManageTarget(actor, target) || (actor.roleKey!=='SYSTEM_ADMIN'&&!await assignableRole(target.roleId,actor))) { failure(res, 403, 'FORBIDDEN', 'Cannot manage this user'); return; }
   const roleId = input.roleId ?? target.roleId;
   const branchId = input.branchId ?? target.branchId;
   const departmentId = input.departmentId !== undefined ? input.departmentId : target.departmentId;

@@ -326,7 +326,7 @@ export default function AdministrationUsers({ openCreate, closeCreate, onSummary
           <td><div className="am-person"><Initials name={user.name}/><div><strong>{user.name}</strong><small>{user.email}</small></div></div></td>
           <td><strong>{user.role.name}</strong></td>
           <td><strong>{user.branch.name}</strong><small>{user.department?.name || '—'}</small></td>
-          <td><Status user={user}/></td>
+          <td><Status user={user}/>{user.active&&user.pendingActivation&&<div className="am-muted-copy">{user.accountState}</div>}</td>
           <td className="am-muted">{user.lastActive ? new Date(user.lastActive).toLocaleString() : 'Never'}</td>
           <td className="am-action"><ArrowLeftRight size={17}/></td>
         </tr>)}</tbody>
