@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../db.js';
 import { normalizeEmail } from '../security/password.js';
 import { principal, requireAuth, requirePermission, type AuthPrincipal } from '../security/auth.js';
-import { invitationsEnabled, issueInvitation } from '../security/invitations.js';
+import { issueInvitation, lockAccount } from '../security/invitations.js';
 
 const router = Router();
 const asyncRoute = (fn: (req: Request, res: Response) => Promise<void>) =>
@@ -20,20 +20,25 @@ const createSchema = z.object({
   active: z.boolean().default(true)
 }).strict();
 const updateSchema = createSchema.partial().strict();
-const resetSchema = z.object({ reason: z.string().trim().min(10).max(1000) }).strict();
+const resetSchema = z.object({ reason: z.string().trim().min(10).max(1000).refine(v=>!/#activate=|[A-Za-z0-9_-]{43,}/i.test(v), 'Do not include secret links or tokens in the reason') }).strict();
 const userInclude = {
   role: true, branch: true, department: true,ledDepartments:leadAccessInclude,
   credential: { select: { userId: true,loginDisabled:true } },
-  sessions: { select: { lastSeenAt: true }, orderBy: { lastSeenAt: 'desc' as const }, take: 1 }
+  sessions: { select: { lastSeenAt: true }, orderBy: { lastSeenAt: 'desc' as const }, take: 1 },
+  invitations:{where:{usedAt:null},select:{kind:true,expiresAt:true},orderBy:{createdAt:'desc' as const},take:1}
 } as const;
 
 function apiUser(user: any) {
+  const eligible=canLoginUser(user);
+  const invite=user.invitations?.[0];
+  const accountState=!user.active?'Inactive':!eligible?'Directory only':!user.credential?'Pending activation':user.credential.loginDisabled?'Reset required':'Activated';
   return {
     id: user.id, name: user.fullName, email: user.email,
     role: { id: user.role.id, key: user.role.key, name: user.role.name, protected: user.role.protected },
     branch: { id: user.branch.id, name: user.branch.name },
     department: user.department ? { id: user.department.id, name: user.department.name } : null,
     active: user.active, loginEligible:canLoginUser(user), leadDepartmentIds:leadDepartments(user), pendingActivation:canLoginUser(user)&&(!user.credential||user.credential.loginDisabled),
+    accountState, invitation:eligible&&invite?{kind:invite.kind,expiresAt:invite.expiresAt,status:invite.expiresAt>new Date()?'Valid':'Expired'}:null,
     phone: user.phone || '',
     lastActive: user.sessions?.[0]?.lastSeenAt ?? null
   };
@@ -128,13 +133,8 @@ router.post('/users', asyncRoute(async (req, res) => {
   if (!targetRole || targetRole.key==='DEPARTMENT_LEAD' || !await validOrganization(input.branchId, input.departmentId,targetRole.key)) {
     failure(res, 403, 'INVALID_MEMBERSHIP', 'Role, branch or department is unavailable'); return;
   }
-  // Employee is a directory-only resource custodian; never issue login invitations.
-  if (!invitationsEnabled && targetRole.key !== 'EMPLOYEE') {
-    failure(res, 503, 'INVITATION_DELIVERY_REQUIRED', 'Configure secure invitation delivery before creating login accounts');
-    return;
-  }
   try {
-    const { user, activationPath } = await db.$transaction(async tx => {
+    const { user, invitation } = await db.$transaction(async tx => {
       if(!await validOrganization(input.branchId,input.departmentId,targetRole.key,tx))throw Error('INVALID_STORE_MEMBERSHIP');
       const created = await tx.user.create({
         data: {
@@ -148,9 +148,10 @@ router.post('/users', asyncRoute(async (req, res) => {
         action: 'ADMIN_USER_CREATED', success: true, actorUserId: actor.userId, targetUserId: created.id,
         details: JSON.stringify({ roleId: input.roleId, branchId: input.branchId, active: input.active })
       } });
-      return { user: created, activationPath: link };
+      return { user: created, invitation: link };
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
-    res.status(201).json({ userId: user.id, activationPath });
+    res.setHeader('Cache-Control','no-store');
+    res.status(201).json({ userId: user.id, activationPath:invitation?.path??null, invitation });
   } catch (error) { if (!databaseError(error, res)) throw error; }
 }));
 
@@ -164,7 +165,7 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
   const input = parsed.data;
   const target = await db.user.findUnique({ where: { id: userId.data }, include: { role: true } });
   if (!target) { failure(res, 404, 'NOT_FOUND', 'User not found'); return; }
-  if (!allowedToManageTarget(actor, target)) { failure(res, 403, 'FORBIDDEN', 'Cannot manage this user'); return; }
+  if (!allowedToManageTarget(actor, target) || (actor.roleKey!=='SYSTEM_ADMIN'&&!await assignableRole(target.roleId,actor))) { failure(res, 403, 'FORBIDDEN', 'Cannot manage this user'); return; }
   const roleId = input.roleId ?? target.roleId;
   const branchId = input.branchId ?? target.branchId;
   const departmentId = input.departmentId !== undefined ? input.departmentId : target.departmentId;
@@ -183,7 +184,9 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
   try {
     await db.$transaction(async tx => {
       // Read again inside the transaction. Concurrent protected-admin changes fail serializably.
+      await lockAccount(tx,userId.data);
       const current = await tx.user.findUniqueOrThrow({ where: { id: userId.data }, include: { role: true } });
+      if(current.updatedAt.getTime()!==target.updatedAt.getTime())throw Error('STALE_ACCOUNT');
       if(!await validOrganization(branchId,departmentId,nextRole.key,tx))throw Error('INVALID_STORE_MEMBERSHIP');
       if (current.role.protected && (!input.active && input.active !== undefined || roleId !== current.roleId)) {
         const remaining = await tx.user.count({
@@ -235,7 +238,8 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
         await tx.userCredential.updateMany({where:{userId:current.id},data:{loginDisabled:true}});
       }
       if (roleId !== current.roleId || branchId !== current.branchId ||
-          input.active === false || (input.email && normalizeEmail(input.email) !== current.email)) {
+          departmentId!==current.departmentId || input.active === false || (input.email && normalizeEmail(input.email) !== current.email)) {
+        await tx.accountInvitation.updateMany({where:{userId:current.id,usedAt:null},data:{usedAt:new Date()}});
         await tx.session.updateMany({ where: { userId: current.id, revokedAt: null }, data: { revokedAt: new Date() } });
       }
       await tx.securityAuditEvent.create({ data: {
@@ -248,6 +252,7 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.json({ success: true });
   } catch (error) {
+    if(error instanceof Error && error.message==='STALE_ACCOUNT'){failure(res,409,'CONCURRENT_UPDATE','Account changed; reload and retry');return;}
     if (error instanceof Error && error.message === 'LAST_SYSTEM_ADMIN') {
       failure(res, 409, 'LAST_SYSTEM_ADMIN', 'The last active System Administrator cannot be disabled or demoted');
       return;
@@ -258,35 +263,33 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
 
 router.post('/users/:userId/reset-password', asyncRoute(async (req, res) => {
   const actor = principal(res);
-  if (!invitationsEnabled) {
-    failure(res, 503, 'INVITATION_DELIVERY_REQUIRED', 'Configure secure password reset delivery before using this action in production');
-    return;
-  }
   const userId = id.safeParse(req.params.userId);
   const parsed = resetSchema.safeParse(req.body);
   if (!userId.success || !parsed.success) {
-    failure(res, 400, 'INVALID_INPUT', 'Provide an administrative reason of at least 10 characters'); return;
+    failure(res, 400, 'INVALID_INPUT', 'Provide an administrative reason of at least 10 characters without secret links'); return;
   }
-  const target = await db.user.findUnique({ where: { id: userId.data }, include: { role: true,branch:true,ledDepartments:leadAccessInclude,credential:true } });
-  if (!target) { failure(res, 404, 'NOT_FOUND', 'User not found'); return; }
-  if (!allowedToManageTarget(actor, target) || !target.active || !canLoginUser(target) ||
-      target.id === actor.userId) {
-    failure(res, 403, 'FORBIDDEN', 'Cannot reset this account'); return;
-  }
-  const activationPath = await db.$transaction(async tx => {
-    const current=await tx.user.findUnique({where:{id:target.id},include:{role:true,branch:true,ledDepartments:leadAccessInclude,credential:true}});
-    if(!current||!canLoginUser(current))throw Error('INVALID_STORE_MEMBERSHIP');
-    const link = await issueInvitation(tx, target.id, current.credential?'RESET':'ACTIVATE');
-    await tx.userCredential.updateMany({ where: { userId: target.id }, data: { loginDisabled: true } });
-    await tx.session.updateMany({ where: { userId: target.id, revokedAt: null }, data: { revokedAt: new Date() } });
-    await tx.securityAuditEvent.create({ data: {
-      action: 'ADMIN_PASSWORD_RESET_REQUESTED', success: true,
-      actorUserId: actor.userId, targetUserId: target.id,
-      details: JSON.stringify({ reason: parsed.data.reason })
-    } });
-    return link;
-  });
-  res.json({ activationPath });
+  try{
+    const result=await db.$transaction(async tx=>{
+      await lockAccount(tx,userId.data);
+      const current=await tx.user.findUnique({where:{id:userId.data},include:{role:{include:{grants:{include:{permission:true}}}},branch:true,ledDepartments:leadAccessInclude,credential:true}});
+      if(!current)return {status:404 as const};
+      const permitted=allowedToManageTarget(actor,current)&&canLoginUser(current)&&current.id!==actor.userId&&
+        (actor.roleKey==='SYSTEM_ADMIN'||current.role.grants.every(g=>actor.permissions.includes(g.permission.key)));
+      if(!permitted)return {status:403 as const};
+      const invitation=await issueInvitation(tx,current.id,current.credential?'RESET':'ACTIVATE');
+      await tx.userCredential.updateMany({where:{userId:current.id},data:{loginDisabled:true}});
+      await tx.session.updateMany({where:{userId:current.id,revokedAt:null},data:{revokedAt:new Date()}});
+      await tx.securityAuditEvent.create({data:{
+        action:'ADMIN_PASSWORD_RESET_REQUESTED',success:true,actorUserId:actor.userId,targetUserId:current.id,
+        details:JSON.stringify({reason:parsed.data.reason,kind:invitation.kind})
+      }});
+      return {status:200 as const,invitation};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    if(result.status===404){failure(res,404,'NOT_FOUND','User not found');return;}
+    if(result.status===403){failure(res,403,'FORBIDDEN','Cannot reset this account');return;}
+    res.setHeader('Cache-Control','no-store');
+    res.json({activationPath:result.invitation.path,invitation:result.invitation});
+  }catch(error){if(!databaseError(error,res))throw error;}
 }));
 
 export default router;

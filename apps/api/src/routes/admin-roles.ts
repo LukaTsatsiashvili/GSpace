@@ -125,6 +125,7 @@ router.patch('/roles/:roleId', asyncRoute(async (req, res) => {
       // Revoke existing sessions when grants change, to force fresh authorization.
       const changes = JSON.stringify(oldPermissions) !== JSON.stringify([...input.data.permissions].sort());
       if (changes) {
+        await tx.accountInvitation.updateMany({where:{user:{roleId:role.id},usedAt:null},data:{usedAt:new Date()}});
         await tx.session.updateMany({
           where: { user: { roleId: role.id }, revokedAt: null },
           data: { revokedAt: new Date() }

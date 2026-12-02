@@ -109,7 +109,7 @@ function Login({ onLogin }: { onLogin: (user: AuthUser) => void }) {
           {pending ? 'Signing in...' : 'Sign in'}
         </Button>
       </form>
-      <p className="auth-footnote">Accounts are provisioned by your system administrator.</p>
+      <p className="auth-footnote">Accounts are provisioned by your system administrator. Forgot your password? Contact your administrator for a private reset link.</p>
     </main>
   </div>;
 }
@@ -142,7 +142,7 @@ function ActivateAccount({ token, done }: { token: string; done: () => void }) {
     <div className="auth-symbol"><ShieldCheck size={26}/></div>
     <h1>{complete ? 'Account ready' : 'Set your account password'}</h1>
     <p className="auth-lead">{complete ? 'Your password was saved. Sign in with your work email.' :
-      'This one-time invitation is valid for 60 minutes. Choose a strong, unique password.'}</p>
+      'Activation links expire in 60 minutes; password reset links expire in 15 minutes. Choose a strong, unique password.'}</p>
     {complete ? <Button variant="primary" onClick={done}>Go to sign in</Button> :
       <form onSubmit={submit} className="auth-form">
         <label htmlFor="new-account-password">New password</label>
@@ -153,7 +153,7 @@ function ActivateAccount({ token, done }: { token: string; done: () => void }) {
           minLength={minimum} required value={repeat} onChange={e=>setRepeat(e.target.value)}/>
         {error && <p className="auth-message" role="alert">{error}</p>}
         <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? 'Saving...' : 'Activate account'}
+          {pending ? 'Saving...' : 'Set password'}
         </Button>
       </form>}
   </main></div>;
@@ -161,8 +161,10 @@ function ActivateAccount({ token, done }: { token: string; done: () => void }) {
 
 export default function AuthGate({ children }: { children: ReactNode }) {
   const [activationToken, setActivationToken] = useState<string | null>(() => new URLSearchParams(window.location.hash.slice(1)).get('activate'));
-  useEffect(() => { const check = () => setActivationToken(new URLSearchParams(window.location.hash.slice(1)).get('activate'));
-    window.addEventListener('hashchange', check); return () => window.removeEventListener('hashchange', check); }, []);
+  useEffect(() => {
+    const check=()=>{const token=new URLSearchParams(window.location.hash.slice(1)).get('activate');if(token){setActivationToken(token);window.history.replaceState(null,'',location.pathname+location.search);}};
+    check();window.addEventListener('hashchange',check);return()=>window.removeEventListener('hashchange',check);
+  }, []);
   const [user, setUser] = useState<AuthUser | null | undefined>(undefined);
   const [loadingError, setLoadingError] = useState('');
   useEffect(() => {
@@ -190,7 +192,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setUser(null);
   }
 
-  if (activationToken) return <ActivateAccount token={activationToken} done={() => {
+  if (activationToken) return <ActivateAccount key={activationToken} token={activationToken} done={() => {
     window.history.replaceState(null, '', location.pathname + location.search);
     setActivationToken(null);
     setUser(null);

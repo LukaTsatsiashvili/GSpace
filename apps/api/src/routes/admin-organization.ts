@@ -198,6 +198,10 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       }
       if(before.kind==='OFFICE'&&input.data.kind!==undefined&&input.data.kind!=='OFFICE'&&await tx.inventoryLocation.count({where:{branchId:before.id,departmentId:{not:null}}}))throw Error('BRANCH_IN_USE');
       await tx.branch.update({ where: { id: before.id }, data: input.data });
+      if(!input.data.active || (input.data.kind!==undefined&&input.data.kind!==before.kind)){
+        await tx.accountInvitation.updateMany({where:{user:{branchId:before.id},usedAt:null},data:{usedAt:new Date()}});
+        await tx.session.updateMany({where:{user:{branchId:before.id},revokedAt:null},data:{revokedAt:new Date()}});
+      }
       if(input.data.kind!==undefined&&input.data.kind!==before.kind){const leads=await tx.department.findMany({where:{branchId:before.id,leadUserId:{not:null}},select:{leadUserId:true}});for(const lead of leads)await syncDepartmentLeadRole(tx,lead.leadUserId,principal(res).userId);}
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_BRANCH_UPDATED', success: true, actorUserId: principal(res).userId,

@@ -9,7 +9,8 @@ import {
   publicPrincipal, randomSessionToken, requireAuth, setSessionCookie, privateSubjectKey
 } from '../security/auth.js';
 import { loginBlocked, loginKey, recordFailedLogin, resetLoginThrottle } from '../security/login-throttle.js';
-import { inviteTokenHash } from '../security/invitations.js';
+import { inviteTokenHash, lockAccount } from '../security/invitations.js';
+import { Prisma } from '@prisma/client';
 
 const loginSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -32,11 +33,12 @@ router.get('/password-policy', asyncRoute(async (_req,res)=>{
 }));
 
 const activateSchema = z.object({
-  token: z.string().min(32).max(256),
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   password: z.string().min(6).max(1024)
 }).strict();
 
 router.post('/activate', asyncRoute(async (req, res) => {
+  res.setHeader('Cache-Control','no-store');
   const {passwordMinimum}=await readSettings();
   const input = activateSchema.safeParse(req.body);
   if (!input.success) {
@@ -57,8 +59,11 @@ router.post('/activate', asyncRoute(async (req, res) => {
   const passwordHash = await hashPassword(input.data.password);
   try {
     await db.$transaction(async tx => {
-      const current=await tx.user.findUnique({where:{id:invitation.userId},include:{role:true,branch:true,ledDepartments:leadAccessInclude}});
-      if(!current||!canLoginUser(current))throw Error('TOKEN_USED');
+      await lockAccount(tx,invitation.userId);
+      const current=await tx.user.findUnique({where:{id:invitation.userId},include:{role:true,branch:true,ledDepartments:leadAccessInclude,credential:true}});
+      if(!current||!canLoginUser(current)||(invitation.kind==='RESET'&&!current.credential?.loginDisabled)||(invitation.kind==='ACTIVATE'&&current.credential))throw Error('TOKEN_USED');
+      const policy=await tx.systemSettings.findUniqueOrThrow({where:{id:'global'}});
+      if(input.data.password.length<policy.passwordMinimum)throw Error('PASSWORD_POLICY_CHANGED');
       const claim = await tx.accountInvitation.updateMany({
         where: { id: invitation.id, usedAt: null, expiresAt: { gt: new Date() } },
         data: { usedAt: new Date() }
@@ -79,13 +84,15 @@ router.post('/activate', asyncRoute(async (req, res) => {
           actorUserId: invitation.userId, targetUserId: invitation.userId, success: true
         }
       });
-    });
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
   } catch (err) {
-    if (err instanceof Error && err.message === 'TOKEN_USED') {
+    if(err instanceof Error&&err.message==='PASSWORD_POLICY_CHANGED'){res.status(400).json({error:{code:'PASSWORD_POLICY',message:'Password policy changed. Reload the original link and try again.'}});return;}
+    if (err instanceof Error && err.message === 'TOKEN_USED' || err instanceof Prisma.PrismaClientKnownRequestError && err.code==='P2034') {
       res.status(409).json({ error: { code: 'TOKEN_USED', message: 'This link has already been used' } }); return;
     }
     throw err;
   }
+  clearSessionCookie(res);
   res.status(204).send();
 }));
 
@@ -123,27 +130,30 @@ router.post('/login', asyncRoute(async (req, res) => {
   }
   if (!user) throw new Error('Unexpected missing account');
 
+  // Recheck the credential after the expensive hash verification, under the
+  // same per-account lock used by reset/activation/password changes.
+  const token=randomSessionToken();
+  const sessionLifetimeMs=(await readSettings()).sessionHours*60*60*1000;
+  const issued=await db.$transaction(async tx=>{
+    await lockAccount(tx,user.id);
+    const current=await tx.user.findUnique({where:{id:user.id},include:{credential:true,role:{include:{grants:{include:{permission:true}}}},branch:true,department:true,ledDepartments:leadAccessInclude}});
+    if(!current||!canLoginUser(current)||current.email!==email||!current.credential||current.credential.loginDisabled||current.credential.passwordHash!==user.credential?.passwordHash)return null;
+    const session=await tx.session.create({data:{userId:current.id,tokenHash:hashSessionToken(token),expiresAt:new Date(Date.now()+sessionLifetimeMs),userAgent:(req.header('user-agent')||'').slice(0,300)}});
+    await tx.securityAuditEvent.create({data:{action:'AUTH_LOGIN_SUCCESS',success:true,actorUserId:current.id,targetUserId:current.id}});
+    return {current,session};
+  });
+  if(!issued){res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Account changed. Sign in again.'}});return;}
   await resetLoginThrottle(throttleKey);
-  // Re-authentication rotates the session token; no session fixation.
-  const token = randomSessionToken();
-  const sessionLifetimeMs=(await readSettings()).sessionHours * 60 * 60 * 1000;
-  const session = await db.session.create({ data: {
-    userId: user.id, tokenHash: hashSessionToken(token),
-    expiresAt: new Date(Date.now() + sessionLifetimeMs),
-    userAgent: (req.header('user-agent') || '').slice(0, 300)
-  } });
-  await db.securityAuditEvent.create({ data: {
-    action: 'AUTH_LOGIN_SUCCESS', success: true, actorUserId: user.id, targetUserId: user.id
-  } });
+  const {current:loginUser,session}=issued;
   setSessionCookie(res, token, sessionLifetimeMs);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ user: {
-    id: user.id, email: user.email, fullName: user.fullName,
-    role: { key: user.role.key, name: user.role.name, permissions: effectivePermissions(user,user.role.grants.map(g => g.permission.key)) },
-    branch: { id: user.branch.id, name: user.branch.name },
-    department: user.department ? { id: user.department.id, name: user.department.name } : null,
-    leadDepartmentIds:leadDepartments(user),
-    mustChangePassword: !!user.credential?.mustChangePassword
+    id: loginUser.id, email: loginUser.email, fullName: loginUser.fullName,
+    role: { key: loginUser.role.key, name: loginUser.role.name, permissions: effectivePermissions(loginUser,loginUser.role.grants.map(g => g.permission.key)) },
+    branch: { id: loginUser.branch.id, name: loginUser.branch.name },
+    department: loginUser.department ? { id: loginUser.department.id, name: loginUser.department.name } : null,
+    leadDepartmentIds:leadDepartments(loginUser),
+    mustChangePassword: !!loginUser.credential?.mustChangePassword
   }, sessionId: session.id });
 }));
 
@@ -216,16 +226,21 @@ router.post('/change-password', requireAuth, asyncRoute(async (req, res) => {
     return;
   }
   const hash = await hashPassword(input.data.newPassword);
-  await db.$transaction(async tx => {
-    await tx.userCredential.update({
-      where: { userId: auth.userId },
-      data: { passwordHash: hash, passwordChangedAt: new Date(), mustChangePassword: false }
-    });
+  const changed=await db.$transaction(async tx => {
+    await lockAccount(tx,auth.userId);
+    const current=await tx.user.findUnique({where:{id:auth.userId},include:{credential:true,role:true,branch:true,ledDepartments:leadAccessInclude}});
+    const session=await tx.session.findFirst({where:{id:auth.sessionId,userId:auth.userId,revokedAt:null,expiresAt:{gt:new Date()}}});
+    const policy=await tx.systemSettings.findUniqueOrThrow({where:{id:'global'}});
+    if(!current||!canLoginUser(current)||!session||!current.credential||current.credential.loginDisabled||current.credential.passwordHash!==stored.passwordHash||input.data.newPassword.length<policy.passwordMinimum)return false;
+    await tx.userCredential.update({where:{userId:auth.userId},data:{passwordHash:hash,passwordChangedAt:new Date(),mustChangePassword:false}});
+    await tx.accountInvitation.updateMany({where:{userId:auth.userId,usedAt:null},data:{usedAt:new Date()}});
     await tx.session.updateMany({ where: { userId: auth.userId, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.securityAuditEvent.create({ data: {
       action: 'AUTH_PASSWORD_CHANGED', success: true, actorUserId: auth.userId, targetUserId: auth.userId
     } });
+    return true;
   });
+  if(!changed){res.status(409).json({error:{code:'CONCURRENT_UPDATE',message:'Account or password policy changed. Sign in again and retry.'}});return;}
   clearSessionCookie(res);
   res.status(204).send();
 }));

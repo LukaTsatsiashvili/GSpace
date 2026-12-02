@@ -45,3 +45,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test -w @gspace/api
+      - name: Production-mode manual account provisioning smoke test
+        working-directory: apps/api
+        env:
+          NODE_ENV: production
+          WEB_ORIGIN: https://gspace.example.test
+        run: node --import tsx --test src/routes/manual-account.production.test.ts
