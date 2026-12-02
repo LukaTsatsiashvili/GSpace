@@ -45,7 +45,7 @@ function sections(data:SettingsResponse):Section[]{
  {title:'System status',fields:[
  {label:'API package version',value:data.system.version??'Not reported'},
  {label:'API uptime',value:Math.floor(data.system.uptimeSeconds/60)+' minutes'},
- {label:'Notification worker',value:!w.started?'Not started':w.lastFailure?'Last reconciliation failed':w.lastSuccess?'Reconciled':'Awaiting reconciliation'},
+ {label:'Notification worker',value:!w.started?'Not started':w.lastFailure&&(!w.lastSuccess||w.lastFailure>w.lastSuccess)?'Last reconciliation failed':w.lastSuccess?'Reconciled':'Awaiting reconciliation'},
  {label:'Last successful reconciliation (UTC)',value:w.lastSuccess??'Not recorded'},
  {label:'Last failure (UTC)',value:w.lastFailure??'None recorded'},
  {label:'Backup',value:data.system.backup},

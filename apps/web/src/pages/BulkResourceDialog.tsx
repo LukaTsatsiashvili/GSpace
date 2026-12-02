@@ -58,7 +58,7 @@ function BulkResourceForm({ close, categories, branches, saved,defaults }: {
         name: name.trim(), category: category.name, branchId: branch.id,
         resourceType: 'Physical Asset', condition, status: 'AVAILABLE',
         location: '', description: '', warrantyEnd: null,
-        purchasePrice: null, currency: 'GEL', purchaseDate: null, supplier: '',
+        purchasePrice: null, currency: defaults.defaultCurrency, purchaseDate: null, supplier: '',
         usefulLifeMonths: null, residualValue: null, customFields: {}
       };
       const result = await resourceApi.bulk({ quantity: Number(quantity), template });

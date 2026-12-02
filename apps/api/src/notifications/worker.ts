@@ -16,7 +16,7 @@ export function startNotificationWorker(){
     if(lock[0]?.locked){await t.$queryRaw`SELECT gspace_notify_sync()::text AS result`;return true;}
     return false;
    },{timeout:30000});
-   if(reconciled){lastSuccess=new Date().toISOString();lastFailure=null;}
+   if(reconciled){lastSuccess=new Date().toISOString();}
   }catch(e){lastFailure=new Date().toISOString();console.error('Notification reconciliation failed; will retry on next interval.',e instanceof Error?e.name:'UnknownError');}
   finally{running=false;}
  }

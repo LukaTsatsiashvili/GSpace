@@ -118,6 +118,7 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
     if (usefulLife !== null && (!Number.isInteger(usefulLife) || usefulLife < 1 || usefulLife > 1200)) {
       throw Error('Useful life must be 1–1200 months.');
     }
+    if(files.some(file=>file.size===0||file.size>defaults.resourceDocumentMiB*1024*1024))throw Error('Each document must be nonempty and at most '+defaults.resourceDocumentMiB+' MiB.');
     if (files.length > 4 || files.reduce((sum, file) => sum + file.size, 0) > 6 * 1024 * 1024) {
       throw Error('Maximum 4 files and 6 MB total attachment size.');
     }
@@ -278,7 +279,7 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
               }}/>
             <button className="nw-dropzone" type="button" onClick={() => fileInput.current?.click()}>
               <Download size={21}/><strong>Choose files to attach</strong>
-              <span>Up to 4 documents, 2 MB each and 6 MB combined</span>
+              <span>Up to 4 documents, {defaults.resourceDocumentMiB} MiB each and 6 MiB combined</span>
             </button>
             {files.length ? <div className="nw-file-list">{files.map((file, index) =>
               <div key={file.name + index}><span>{file.name} · {(file.size / 1024).toFixed(0)} KB</span>
