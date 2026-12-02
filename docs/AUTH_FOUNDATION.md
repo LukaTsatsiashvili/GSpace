@@ -15,10 +15,10 @@ Existing accounts and password hashes remain valid; lowering the minimum does no
 
 ## Account workflows
 
-- **Activation:** Administration → Users → Add user provides a one-time link in local development. The recipient opens it and chooses a password. Minimum length: 6 characters.
+- **Activation:** Administration → Users → Add user provides a one-time link for manual delivery in development and HTTPS production. The recipient opens it and chooses a password. Minimum length: 6 characters.
 - **Self-service change:** Click your account in the topbar → **My profile → Security**. Submit current password, new password, and confirmation. The backend checks the old password, rejects reusing it, hashes the replacement with scrypt and revokes **all** the user's sessions. The user must sign in again.
 - **Administrator reset:** Administration → Users → select an account → Reset password. An authorized administrator provides an audit reason and issues a one-time reset link. Existing sessions are revoked, and sign-in is disabled until the new password is set. This is an administrator-managed fallback if the user forgets their password.
-- **Link security:** Activation and reset links expire in 60 minutes, are single-use and are invalidated after successful redemption. The token is hashed in PostgreSQL.
+- **Link security:** Activation links expire in 60 minutes and reset links in 15 minutes, are single-use and are invalidated after successful redemption. The token is hashed in PostgreSQL.
 
 **Important:** local development can display a link once. In `NODE_ENV=production`, invitation/reset generation is deliberately disabled until a secure delivery provider is configured. **No email is currently sent.** Do not expose links in public logs or chat messages.
 
@@ -36,8 +36,10 @@ Existing accounts and password hashes remain valid; lowering the minimum does no
 
 State-changing JSON requests require an X-CSRF-Token and matching cookie. Sessions use server-side hashed tokens and HttpOnly SameSite=Strict cookies, Secure under HTTPS production. Session lifetime is 8 hours absolute or 30 minutes idle. All critical account actions are audited.
 
-Password hashing uses memory-hard native scrypt. The user-requested six-character minimum is less resistant to guessing than a longer passphrase; recommend unique passwords or a password manager. MFA, compromised-password checks, secure recovery delivery, and independent security review are still required prior to public production deployment.
+Password hashing uses memory-hard native scrypt. The user-requested six-character minimum is less resistant to guessing than a longer passphrase; recommend unique passwords or a password manager. MFA, compromised-password checks, stronger recovery controls and independent security review are still required prior to public production deployment.
 
 ## Verification
 
 GitHub Actions checks Prisma generation/migrations, bootstrap, TypeScript, build, and API integration tests including six-character activation, reset, current-password verification and session revocation.
+
+Current manual provisioning and hardening details: [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md).

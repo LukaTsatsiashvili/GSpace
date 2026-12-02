@@ -867,7 +867,16 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       }, body: JSON.stringify({ reason: 'Employee requested a password reset.' })
     });
     assert.equal(issueReset.status, 200);
-    const resetPath = (await issueReset.json() as { activationPath: string }).activationPath;
+    assert.equal(issueReset.headers.get('cache-control'),'no-store');
+    const issuedReset=await issueReset.json() as {activationPath:string;invitation:{kind:string;expiresAt:string}};
+    assert.equal(issuedReset.invitation.kind,'RESET');
+    assert.ok(Date.parse(issuedReset.invitation.expiresAt)-Date.now()<=15*60*1000);
+    const regenerate=await fetch(base+'/api/v1/admin/users/'+resetTarget.id+'/reset-password',{method:'POST',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({reason:'Regenerate a lost reset link'})});
+    assert.equal(regenerate.status,200);
+    const resetPath=(await regenerate.json() as {activationPath:string}).activationPath;
+    const priorToken=new URLSearchParams(issuedReset.activationPath.split('#')[1]).get('activate');
+    assert.ok(priorToken);
+    assert.equal((await fetch(base+'/api/v1/auth/activate',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({token:priorToken,password:'A1bcde'})})).status,400);
     const resetToken = new URLSearchParams(resetPath.split('#')[1]).get('activate');
     assert.ok(resetToken);
     const activatePassword = (passwordValue: string) => fetch(base + '/api/v1/auth/activate', {

@@ -9,10 +9,13 @@ import { useToast } from '../components/toast';
 type Role = { id: string; key: string; name: string; protected: boolean };
 type Branch = { id: string; name: string; kind?:string };
 type Department = { id: string; name: string; branchId?: string };
+type Link = {path:string;url:string|null;kind:'ACTIVATE'|'RESET';expiresAt:string};
 type Account = {
   id: string; name: string; email: string; role: Role; branch: Branch;
   department: Department | null; active: boolean; pendingActivation: boolean;loginEligible?:boolean;leadDepartmentIds?:string[];
   phone: string; lastActive: string | null;
+  accountState:'Inactive'|'Directory only'|'Pending activation'|'Reset required'|'Activated';
+  invitation:{kind:'ACTIVATE'|'RESET';expiresAt:string;status:'Valid'|'Expired'}|null;
 };
 type Lookups = { roles: Role[]; branches: Branch[]; departments: Department[] };
 export type AdminSummary = { total: number; active: number; inactive: number; roles: number; branches: number };
@@ -46,6 +49,7 @@ function Initials({ name }: { name: string }) {
   return <span className="am-avatar">{name.trim().split(/\s+/).slice(0,2).map(word => word.charAt(0)).join('').toUpperCase()}</span>;
 }
 function Status({ user }: { user: Account }) {
+  // Account status remains active/inactive for directory records; credential readiness is separate.
   const label = !user.active ? 'Inactive' : user.pendingActivation ? 'Pending' : 'Active';
   return <span className={'am-status ' + (label === 'Pending' ? 'inactive' : label.toLowerCase())}><i/>{label}</span>;
 }
@@ -76,7 +80,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 function Form({ user, lookups, close, saved }: {
   user: Account | null; lookups: Lookups; close: () => void;
-  saved: (activationPath: string | null) => void;
+  saved: (invitation: Link | null) => void;
 }) {
   const [form, setForm] = useState<FormValues>({
     name: user?.name ?? '', email: user?.email ?? '',
@@ -124,8 +128,8 @@ function Form({ user, lookups, close, saved }: {
         await api('/users/' + user.id, { method: 'PATCH', body });
         saved(null);
       } else {
-        const result = await api<{ activationPath: string | null }>('/users', { method: 'POST', body });
-        saved(result.activationPath);
+        const result = await api<{ invitation: Link | null }>('/users', { method: 'POST', body });
+        saved(result.invitation);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save account.');
@@ -167,13 +171,13 @@ function Form({ user, lookups, close, saved }: {
     </div>}
     <p className="am-info">{user
       ? 'Changes to role, branch, account status or email revoke active sessions. Every update is audited.'
-      : 'New accounts receive a single-use activation link in local development. Passwords are chosen by employees, not by administrators.'}</p>
+      : 'Eligible new accounts receive a single-use link for manual delivery. Directory-only employees never receive a login link.'}</p>
     {error && <p className="am-error" role="alert">{error}</p>}
     {passwordNote && <p className="am-info">Account passwords are set using the separate secure activation/reset flow.</p>}
   </Modal>;
 }
 function ResetDialog({ user, close, saved }: {
-  user: Account; close: () => void; saved: (activationPath: string) => void;
+  user: Account; close: () => void; saved: (invitation: Link) => void;
 }) {
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
@@ -183,16 +187,17 @@ function ResetDialog({ user, close, saved }: {
     if (reason.trim().length < 10) { setError('Enter at least 10 characters explaining this reset.'); return; }
     setPending(true); setError('');
     try {
-      const result = await api<{ activationPath: string }>(
+      const result = await api<{ invitation: Link }>(
         '/users/' + user.id + '/reset-password', { method: 'POST', body: { reason: reason.trim() } }
       );
-      saved(result.activationPath);
+      saved(result.invitation);
     } catch (err) { setError(err instanceof Error ? err.message : 'Unable to reset credentials.'); }
     finally { setPending(false); }
   }
-  return <Modal title={user.pendingActivation?'Activate employee account':'Reset employee password'} description={user.name + ' · ' + user.email} close={close}
-    footer={<><Button onClick={close}>Cancel</Button><span className="am-spacer"/>
-      <Button variant="primary" disabled={pending} onClick={() => void reset()}>{pending ? 'Processing...' : user.pendingActivation?'Issue activation link':'Issue reset link'}</Button></>}>
+  const activation=user.accountState==='Pending activation';
+  return <Modal title={activation?'Issue activation link':'Reset employee password'} description={user.name + ' · ' + user.email} close={()=>{if(!pending)close();}}
+    footer={<><Button disabled={pending} onClick={close}>Cancel</Button><span className="am-spacer"/>
+      <Button variant="primary" disabled={pending} onClick={() => void reset()}>{pending ? 'Processing...' : activation?'Issue activation link':'Issue reset link'}</Button></>}>
     <div className="am-form-grid">
       <Field label="Employee"><Input readOnly value={user.name}/></Field>
       <Field label="Session policy"><Input readOnly value="Revoke all active sessions"/></Field>
@@ -201,7 +206,7 @@ function ResetDialog({ user, close, saved }: {
           placeholder="Explain why the password reset is required."/>
       </Field></div>
     </div>
-    <p className="am-info">The account's existing password will stop working until the single-use link is redeemed. This action is audited.</p>
+    <p className="am-info">{activation?'The new link replaces any previous link and expires in 60 minutes.':'The old password stops working immediately, all active sessions are revoked, and the new link expires in 15 minutes.'} Verify the recipient’s identity before sharing privately. This action is audited.</p>
     {error && <p className="am-error" role="alert">{error}</p>}
   </Modal>;
 }
@@ -211,7 +216,7 @@ function AccountDetails({ user, close, onEdit, onReset }: {
   const { user: me } = useAuth();
   return <Modal drawer title={user.name} description={'Employee account · ' + user.id} close={close}
     footer={<><Button onClick={close}>Close</Button><span className="am-spacer"/>
-      <Button onClick={onReset} disabled={!user.active || user.id === me.id || user.loginEligible===false}>{user.pendingActivation?'Set / activate password':'Reset password'}</Button>
+      <Button onClick={onReset} disabled={!user.active || user.id === me.id || user.loginEligible===false}>{user.accountState==='Pending activation'?'Issue / regenerate activation link':user.accountState==='Reset required'?'Regenerate reset link':'Reset password'}</Button>
       <Button variant="primary" onClick={onEdit}>Edit account</Button></>}>
     <div className="am-detail-pills"><Status user={user}/>
       {!!user.leadDepartmentIds?.length&&<span className="am-status active">Department Lead</span>}{user.role.protected && <span className="am-status protected">Protected</span>}</div>
@@ -219,6 +224,7 @@ function AccountDetails({ user, close, onEdit, onReset }: {
       {[
         ['Email', user.email], ['Role', user.role.name], ['Branch', user.branch.name],
         ['Department', user.department?.name || '—'],['Login access',user.loginEligible?'Allowed':'Directory only'], ['Phone', user.phone || '—'],
+        ['Login status', user.accountState], ['Link status',user.invitation?user.invitation.status+' · '+new Date(user.invitation.expiresAt).toLocaleString():'No outstanding link'],
         ['Last active', user.lastActive ? new Date(user.lastActive).toLocaleString() : 'Never']
       ].map(([label, value]) => <div className="am-display-field" key={label}><small>{label}</small><strong>{value}</strong></div>)}
     </div>
@@ -230,29 +236,21 @@ function AccountDetails({ user, close, onEdit, onReset }: {
     </section>
   </Modal>;
 }
-function InvitationDialog({ path, close }: { path: string; close: () => void }) {
-  const fullUrl = location.origin + location.pathname + path.slice(1);
-  const [copied, setCopied] = useState(false);
-  return <Modal title="One-time activation link" description="Local development only — the link is shown once."
-    close={close}
-    footer={<><span className="am-spacer"/><Button variant="primary" onClick={close}>Done</Button></>}>
+function InvitationDialog({ invitation, close }: { invitation: Link; close: () => void }) {
+  const fullUrl=invitation.url??new URL(invitation.path,location.origin).href;
+  const [copied,setCopied]=useState(false);
+  const toast=useToast();
+  const reset=invitation.kind==='RESET';
+  return <Modal title={reset?'One-time password reset link':'One-time activation link'} description="Manual delivery · The secret is shown only once."
+    close={close} footer={<><span className="am-spacer"/><Button variant="primary" onClick={close}>Done</Button></>}>
     <div className="am-invitation-content">
-      <p className="am-info am-invitation-guidance">
-        Copy the link and open it in a private/incognito window. The link expires in 60 minutes.
-        No email has been sent — share it only with the intended employee.
-      </p>
-      <div className="am-display-field am-invitation-link">
-        <small>Activation / Password reset link</small>
-        <strong>{fullUrl}</strong>
-      </div>
-      <div className="am-invitation-actions">
-        <Button onClick={() => {
-          void navigator.clipboard.writeText(fullUrl).then(() => setCopied(true))
-            .catch(() => setCopied(false));
-        }} icon={copied ? <Check size={16}/> : <Copy size={16}/>}>
-          {copied ? 'Copied' : 'Copy link'}
-        </Button>
-      </div>
+      <p className="am-info am-invitation-guidance">Verify the recipient’s identity and share this link only through a trusted private channel. No email is sent. The recipient should open it in their own browser. The link expires in {reset?'15':'60'} minutes.</p>
+      <div className="am-display-field am-invitation-link"><small>Expires at</small><strong>{new Date(invitation.expiresAt).toLocaleString()}</strong></div>
+      <div className="am-display-field am-invitation-link"><small>{reset?'Password reset link':'Activation link'}</small><strong>{fullUrl}</strong></div>
+      <div className="am-invitation-actions"><Button onClick={()=>{
+        if(!navigator.clipboard){toast.warning('Clipboard unavailable. Select and copy the link manually.');return;}
+        void navigator.clipboard.writeText(fullUrl).then(()=>setCopied(true)).catch(()=>toast.warning('Clipboard unavailable. Select and copy the link manually.'));
+      }} icon={copied?<Check size={16}/>:<Copy size={16}/>} >{copied?'Copied':'Copy link'}</Button></div>
     </div>
   </Modal>;
 }
@@ -272,7 +270,7 @@ export default function AdministrationUsers({ openCreate, closeCreate, onSummary
   const [selected, setSelected] = useState<Account | null>(null);
   const [editing, setEditing] = useState<Account | null>(null);
   const [resetting, setResetting] = useState<Account | null>(null);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [invite, setInvite] = useState<Link | null>(null);
   const toast = useToast();
   const { user: me } = useAuth();
 
@@ -299,9 +297,9 @@ export default function AdministrationUsers({ openCreate, closeCreate, onSummary
       && (branch === 'All branches' || u.branch.name === branch) && organizationFilter.matches(u.branch.id)
       && (status === 'All statuses' || state === status) && (departmentFilter==='All departments'||u.department?.name===departmentFilter);
   }), [users, search, role, branch, status,organizationFilter,departmentFilter]);
-  function saved(activationPath: string | null) {
+  function saved(invitation: Link | null) {
     setEditing(null); closeCreate(); setSelected(null); setResetting(null);
-    if (activationPath) setInvite(activationPath);
+    if (invitation) setInvite(invitation);
     else toast.success('Account updated successfully.');
     void load();
   }
@@ -342,6 +340,6 @@ export default function AdministrationUsers({ openCreate, closeCreate, onSummary
     {(isCreating || editing) && !!lookups.roles.length && !!lookups.branches.length &&
       <Form user={editing} lookups={lookups} close={() => { setEditing(null); closeNew(); }} saved={saved}/>}
     {resetting && <ResetDialog user={resetting} close={() => setResetting(null)} saved={saved}/>}
-    {invite && <InvitationDialog path={invite} close={() => setInvite(null)}/>}
+    {invite && <InvitationDialog invitation={invite} close={() => setInvite(null)}/>}
   </>;
 }
