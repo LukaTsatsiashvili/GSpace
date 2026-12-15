@@ -38,7 +38,7 @@ export type ResourceRecord = {
 };
 export type ResourcePayload = {
   name: string; category: string; resourceType: ResourceType; condition: ResourceCondition;
-  status: 'AVAILABLE' | 'RETIRED'; branchId: string; departmentId?:string|null; location: string; serialNumber: string | null;
+  status: ResourceStatus; branchId: string; departmentId?:string|null; location: string; serialNumber: string | null;
   description: string; warrantyEnd: string | null;
   purchasePrice: number | null; currency: 'GEL' | 'USD' | 'EUR';
   purchaseDate: string | null; supplier: string;
@@ -79,6 +79,8 @@ export const resourceApi = {
     request<{ id: string; assetCode: string }>('/', { method: 'POST', body }),
   update: (id: string, body: ResourcePayload) =>
     request<{ ok: boolean }>('/' + encodeURIComponent(id), { method: 'PATCH', body }),
+  lifecycle: (id:string, body:{action:'retire';reason:string}|{action:'restore';reason:string;condition:ResourceCondition}) =>
+    request<{ok:boolean}>('/'+encodeURIComponent(id)+'/lifecycle',{method:'POST',body}),
   bulk: (body: { quantity: number; template: Omit<ResourcePayload, 'serialNumber'> }) =>
     request<{ count: number; firstCode: string; lastCode: string }>('/bulk', { method: 'POST', body }),
   uploadDocuments: (id: string, documents: FilePayload[]) =>
