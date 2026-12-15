@@ -31,7 +31,11 @@ router.get('/', async (req,res,next) => {
       const counts = assets ? {
         total:assets.reduce((n,r)=>n+r._count._all,0),
         assigned:assets.find(r=>r.status==='ASSIGNED')?._count._all??0,
-        available:assets.find(r=>r.status==='AVAILABLE')?._count._all??0
+        available:assets.find(r=>r.status==='AVAILABLE')?._count._all??0,
+        retired:assets.find(r=>r.status==='RETIRED')?._count._all??0,
+        active:assets.filter(r=>r.status!=='RETIRED').reduce((n,r)=>n+r._count._all,0),
+        inTransfer:assets.find(r=>r.status==='IN_TRANSFER')?._count._all??0,
+        inMaintenance:assets.find(r=>r.status==='IN_MAINTENANCE')?._count._all??0
       } : null;
       // This is a registration trend for surviving register entries, not a
       // reconstructed historical asset balance. Deleted records are excluded.
@@ -39,9 +43,12 @@ router.get('/', async (req,res,next) => {
         const end=new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+1,1));
         return {month:month.toISOString().slice(0,7),value:await t.resource.count({where:{createdAt:{gte:month,lt:end}}})};
       })) : null;
+      // Approval reviewers may see only their own/participating requests unless
+      // they also have company-wide configure or audit access.
+      const approvalScope:Prisma.ApprovalRequestWhereInput=has('approvals.configure')||has('audit.view')?{}:{OR:[{requesterId:a.userId},{reviews:{some:{reviewerId:a.userId}}}]};
       const pending = {
         assignments:has('assignments.manage')?await t.assignmentItem.count({where:{status:{in:['PENDING','ISSUE_REPORTED','RETURN_REQUESTED']}}}):null,
-        approvals:has('approvals.review')||has('approvals.configure')?await t.approvalRequest.count({where:{status:{in:openApprovalStates()}}}):null,
+        approvals:has('approvals.review')||has('approvals.configure')?await t.approvalRequest.count({where:{AND:[approvalScope,{status:{in:openApprovalStates()}}]}}):null,
         transfers:has('transfers.manage')?await t.branchTransfer.count({where:{status:{in:openTransferStates()}}}):null,
         maintenance:has('maintenance.manage')?await t.maintenanceIncident.count({where:{status:{in:openMaintenanceStates()}}}):null
       };
@@ -51,17 +58,18 @@ router.get('/', async (req,res,next) => {
       }) : null;
       // Match the existing Audit & Diagnostics role and category restriction.
       // Do not expose payload, snapshots, identities of targets or financial fields.
-      const activity = a.roleKey==='SYSTEM_ADMIN'&&has('audit.view')
+      const activity = has('audit.view')
         ? await t.$queryRaw<{id:string;createdAt:Date;action:string;module:string}[]>(Prisma.sql`SELECT "id","createdAt","action","module" FROM "AuditRead" WHERE "category"='business' AND "success"=true AND "module" IN ('Resources','Assignments','Requests & Approvals','Transfers','Inventory','Licenses & Subscriptions','Maintenance') ORDER BY "createdAt" DESC,"id" DESC LIMIT 6`)
         : null;
-      return {counts,trend,pending,rows,activity};
+      const custody=has('assignments.manage')?await currentCustodyByResource((rows??[]).filter(r=>['ASSIGNED','IN_MAINTENANCE'].includes(r.status)).map(r=>r.id),t):null;
+      return {counts,trend,pending,rows,activity,custody};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
-    const custody=await currentCustodyByResource((result.rows??[]).filter(r=>['ASSIGNED','IN_MAINTENANCE'].includes(r.status)).map(r=>r.id));
     res.json({
       counts:result.counts,trend:result.trend,pending:result.pending,activity:result.activity,
       assets:result.rows?.map(r=>({id:r.id,assetCode:r.assetCode,name:r.name,category:r.category,status:r.status,
         branch:r.branch.name,department:r.department?.name??null,updatedAt:r.updatedAt,
-        assigned:custody.get(r.id)?.userName??null}))??null,
+        assigned:result.custody?.get(r.id)?.userName??null}))??null,
+      custodyVisible:result.custody!==null,
       asOf:now.toISOString()
     });
   } catch(err) {next(err);}

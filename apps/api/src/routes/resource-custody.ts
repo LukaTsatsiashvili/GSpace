@@ -28,10 +28,10 @@ export type ResourceCustody = {
 
 // Shared by both the resource register and its detail endpoint; avoid N+1
 // requests and never infer the current custodian from historical closed rows.
-export async function currentCustodyByResource(resourceIds: string[]) {
+export async function currentCustodyByResource(resourceIds: string[], client:Pick<Prisma.TransactionClient,'assignmentItem'>=db) {
   const result = new Map<string, ResourceCustody>();
   if (!resourceIds.length) return result;
-  const items: CurrentItem[] = await db.assignmentItem.findMany({
+  const items: CurrentItem[] = await client.assignmentItem.findMany({
     where: { resourceId: { in: resourceIds }, status: { in: openCustodyStates() } },
     include: currentInclude,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
