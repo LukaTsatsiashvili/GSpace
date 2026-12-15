@@ -1,4 +1,4 @@
-import { BRANCH_MANAGER_PERMISSIONS } from './access-policy.js';
+import { BRANCH_MANAGER_PERMISSIONS, canGrantPermission } from './access-policy.js';
 import type { Prisma } from '@prisma/client';
 /** Store membership and authentication are separate. */
 export function canBelongToBranch(roleKey:string,kind:string){return roleKey==='DEPARTMENT_LEAD'?(kind==='OFFICE'||kind==='LEGACY'):kind!=='STORE'||roleKey==='BRANCH_MANAGER'||roleKey==='EMPLOYEE';}
@@ -10,7 +10,7 @@ export function leadDepartments(user:LoginUser){
  return user.ledDepartments.filter(d=>d.active&&d.branchId===user.branchId).map(d=>d.id);
 }
 export function canLoginUser(user:LoginUser){return user.active&&user.role.active&&user.branch.active&&canLoginAtBranch(user.role.key,user.branch.kind,leadDepartments(user));}
-export function effectivePermissions(user:LoginUser,grants:string[]){return user.role.key==='EMPLOYEE'?[]:user.role.key==='DEPARTMENT_LEAD'?(leadDepartments(user).length?BRANCH_MANAGER_PERMISSIONS.filter(p=>grants.includes(p)):[]):grants;}
+export function effectivePermissions(user:LoginUser,grants:string[]){return user.role.key==='EMPLOYEE'?[]:user.role.key==='DEPARTMENT_LEAD'?(leadDepartments(user).length?BRANCH_MANAGER_PERMISSIONS.filter(p=>grants.includes(p)):[]):grants.filter(p=>canGrantPermission(user.role.key,p));}
 /** Appointment is the only source of the dedicated role. Preserve independent higher roles. */
 export async function syncDepartmentLeadRole(tx:Prisma.TransactionClient,userId:string|null,actorId?:string){
  if(!userId)return;

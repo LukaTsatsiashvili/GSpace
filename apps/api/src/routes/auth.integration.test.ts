@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { app } from '../app.js';
 import { db } from '../db.js';
 import { hashPassword } from '../security/password.js';
+import { seedAccessPolicy, securityPermissionsChanged } from '../security/access-policy.js';
 
 test('session login, CSRF, RBAC directory read and logout', { skip: !process.env.AUTH_INTEGRATION_TEST }, async () => {
   const server = app.listen(0);
@@ -129,6 +130,28 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const roleData = await roles.json() as { roles: { id: string; code: string; protected: boolean }[] };
     const system = roleData.roles.find(r => r.code === 'SYSTEM_ADMIN');
     assert.ok(system?.protected);
+    const roleHeaders={cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken};
+    for(const key of ['BRANCH_MANAGER','DEPARTMENT_LEAD','EMPLOYEE']){
+      const role=roleData.roles.find(r=>r.code===key);
+      assert.ok(role?.protected,key+' definition must be protected');
+      const denied=await fetch(base+'/api/v1/admin/roles/'+role.id,{method:'PATCH',headers:roleHeaders,body:JSON.stringify({name:'Unauthorized change',description:'',permissions:['assets.view']})});
+      assert.equal(denied.status,403);
+    }
+    for(const key of ['users.manage','roles.manage','settings.manage']){
+      const denied=await fetch(base+'/api/v1/admin/roles',{method:'POST',headers:roleHeaders,body:JSON.stringify({code:'BLOCKED_CUSTOM',name:'Blocked custom role',description:'',permissions:[key]})});
+      assert.equal(denied.status,400);
+    }
+    assert.equal(securityPermissionsChanged(['assets.view'],['assets.view','assets.edit']),false);
+    assert.equal(securityPermissionsChanged(['assets.view'],['assets.view','users.manage']),true);
+    const companyRole=await db.role.findUniqueOrThrow({where:{key:'COMPANY_ADMIN'}});
+    const removed=await db.permission.findUniqueOrThrow({where:{key:'assets.edit'}});
+    await db.rolePermission.deleteMany({where:{roleId:companyRole.id,permissionId:removed.id}});
+    try{
+      await seedAccessPolicy(db);
+      assert.equal(await db.rolePermission.count({where:{roleId:companyRole.id,permissionId:removed.id}}),0,'Seed must not restore a removed grant');
+    }finally{
+      await db.rolePermission.createMany({data:[{roleId:companyRole.id,permissionId:removed.id}],skipDuplicates:true});
+    }
 
     const badRole = await fetch(base + '/api/v1/admin/roles', {
       method: 'POST', headers: { cookie: both, 'content-type': 'application/json', 'x-csrf-token': csrf.csrfToken },
@@ -158,6 +181,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       })
     });
     assert.equal(editRole.status, 200);
+    const forbiddenGrant=await fetch(base+'/api/v1/admin/roles/'+createdRole.id,{method:'PATCH',headers:roleHeaders,body:JSON.stringify({name:'Test Role Updated',description:'Changed by admin',permissions:['assets.view','users.manage']})});
+    assert.equal(forbiddenGrant.status,400);
 
     const edited = await db.role.findUniqueOrThrow({
       where: { id: createdRole.id }, include: { grants: { include: { permission: true } } }
