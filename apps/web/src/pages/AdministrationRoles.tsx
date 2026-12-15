@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthGate';
 import { useToast } from '../components/toast';
 
 type RoleRecord = { id: string; code: string; name: string; description: string; active: boolean; protected: boolean; userCount: number; permissions: string[] };
-type PermissionRecord = { id: string; name: string; description: string };
+type PermissionRecord = { id: string; name: string; description: string; customAllowed: boolean; companyAdminAllowed: boolean };
 
 async function api<T>(path: string, options?: { method: 'POST' | 'PATCH'; body: object }): Promise<T> {
   let init: RequestInit = { credentials: 'same-origin', cache: 'no-store' };
@@ -52,10 +52,11 @@ function Editor({ role, permissions, canManage, onClose, onSaved }: {
   role: RoleRecord | null; permissions: PermissionRecord[]; canManage: boolean; onClose: () => void; onSaved: () => void
 }) {
   const readOnly = !canManage || !!role?.protected || ['SYSTEM_ADMIN','DEPARTMENT_LEAD'].includes(role?.code??'') || (role !== null && !role.active);
+  const allowed = (p: PermissionRecord) => role?.code === 'COMPANY_ADMIN' ? p.companyAdminAllowed : p.customAllowed;
   const [name, setName] = useState(role?.name ?? '');
   const [code, setCode] = useState(role?.code ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
-  const [selected, setSelected] = useState<string[]>(role?.permissions ?? ['assets.view']);
+  const [selected, setSelected] = useState<string[]>(() => readOnly ? role?.permissions ?? [] : (role?.permissions ?? ['assets.view']).filter(key=>permissions.some(p=>p.id===key&&allowed(p))));
   const [review, setReview] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -109,14 +110,14 @@ function Editor({ role, permissions, canManage, onClose, onSaved }: {
         </label>
       </div>
       <div className="am-permission-heading"><h3>Permissions <span>{selected.length} selected</span></h3>
-        {!readOnly && <div><Button onClick={()=>setSelected(permissions.map(p=>p.id))}>Select all</Button>
+        {!readOnly && <div><Button onClick={()=>setSelected(permissions.filter(allowed).map(p=>p.id))}>Select all</Button>
           <Button onClick={()=>setSelected([])}>Clear</Button></div>}
       </div>
       <div className="am-permissions">{permissions.map(p=>
         <label key={p.id} className={'am-permission-option' + (selected.includes(p.id) ? ' selected' : '')}>
-          <Checkbox checked={selected.includes(p.id)} disabled={!!readOnly}
+          <Checkbox checked={selected.includes(p.id)} disabled={!!readOnly || !allowed(p)}
             onChange={event=>toggle(p.id,event.target.checked)}/>
-          <span><strong>{p.name}</strong><small>{p.description}</small></span>
+          <span><strong>{p.name}</strong><small>{p.description}{!readOnly && !allowed(p) ? ' — Restricted to standard administrators' : ''}</small></span>
         </label>
       )}</div>
       {readOnly && <p className="am-info">This role is read-only for your account or protected by the system.</p>}
@@ -171,11 +172,11 @@ export default function AdministrationRoles() {
           </div>
           <p>{role.description}</p>
           <div className="am-role-bottom"><span>{role.userCount} user{role.userCount===1?'':'s'} · {role.permissions.length} permissions</span>
-            <Button onClick={()=>setEditor(role)}>{role.protected || role.code==='DEPARTMENT_LEAD' || !canManage ? 'View role' : 'Edit role'}</Button></div>
+            <Button onClick={()=>setEditor(role)}>{role.protected || !role.active || !canManage ? 'View role' : 'Edit role'}</Button></div>
         </div>)}
       </div>}
     {!loading && !visible.length && <div className="am-empty">No roles match your search.</div>}
-    <div className="am-table-footer">Role codes are immutable. Protected roles cannot be edited. Changes to permissions immediately revoke affected sessions.</div>
+    <div className="am-table-footer">Role codes are immutable. Protected roles cannot be edited. Changes to permissions revoke affected sessions; ordinary permission changes preserve activation links.</div>
     {editor !== undefined && <Editor role={editor} permissions={permissions} canManage={canManage}
       onClose={()=>setEditor(undefined)} onSaved={()=>{setEditor(undefined);toast.success('Role saved successfully.');void load();}}/>}
   </>;

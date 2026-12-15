@@ -56,7 +56,7 @@ async function assignableRole(roleId: string, actor: AuthPrincipal): Promise<Rol
   });
   if (!target?.active) return null;
   if (actor.roleKey === 'SYSTEM_ADMIN') return target;
-  if (target.protected) return null;
+  if (target.protected || ['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(target.key)) return null;
   return target.grants.every(item => actor.permissions.includes(item.permission.key)) ? target : null;
 }
 async function validOrganization(branchId: string, departmentId: string | null, roleKey:string,client:Prisma.TransactionClient=db) {
@@ -66,8 +66,8 @@ async function validOrganization(branchId: string, departmentId: string | null, 
   const department = await client.department.findUnique({ where: { id: departmentId } });
   return !!department?.active && department.branchId === branchId;
 }
-function allowedToManageTarget(actor: AuthPrincipal, target: { id: string; role: { protected: boolean }; branchId: string }) {
-  if (target.role.protected && actor.roleKey !== 'SYSTEM_ADMIN') return false;
+function allowedToManageTarget(actor: AuthPrincipal, target: { id: string; role: { protected: boolean; key: string }; branchId: string }) {
+  if ((target.role.protected || ['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(target.role.key)) && actor.roleKey !== 'SYSTEM_ADMIN') return false;
   return globalScope(actor) || target.branchId === actor.branchId;
 }
 function databaseError(err: unknown, res: Response) {
@@ -83,7 +83,10 @@ function databaseError(err: unknown, res: Response) {
   return false;
 }
 
-router.use(requireAuth, requirePermission('users.manage'));
+router.use(requireAuth, requirePermission('users.manage'), (_req,res,next)=>{
+  if (!globalScope(principal(res))) { failure(res,403,'FORBIDDEN','Only standard administrators may manage users'); return; }
+  next();
+});
 
 router.get('/users', asyncRoute(async (_req, res) => {
   const actor = principal(res);
@@ -104,7 +107,7 @@ router.get('/lookups', asyncRoute(async (_req, res) => {
     db.department.findMany({ where: { active: true, branchId: globalScope(actor) ? undefined : actor.branchId }, orderBy: { name: 'asc' } })
   ]);
   res.json({
-    roles: roles.filter(role => actor.roleKey === 'SYSTEM_ADMIN' || (!role.protected && role.grants.every(g => actor.permissions.includes(g.permission.key)))).map(r => ({ id: r.id, key: r.key, name: r.name, protected: r.protected })),
+    roles: roles.filter(role => actor.roleKey === 'SYSTEM_ADMIN' || (!role.protected && !['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(role.key) && role.grants.every(g => actor.permissions.includes(g.permission.key)))).map(r => ({ id: r.id, key: r.key, name: r.name, protected: r.protected })),
     branches: branches.map(b => ({ id: b.id, name: b.name, kind:b.kind })),
     departments: departments.map(d => ({ id: d.id, name: d.name, branchId: d.branchId }))
   });

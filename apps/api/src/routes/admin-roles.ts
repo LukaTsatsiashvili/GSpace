@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
+import { canGrantPermission, isRoleDefinitionProtected, securityPermissionsChanged } from '../security/access-policy.js';
 import { principal, requireAuth, requirePermission } from '../security/auth.js';
 
 const router = Router();
@@ -27,8 +28,8 @@ function serializeRole(role: {
 }) {
   return {
     id: role.id, code: role.key, name: role.name, description: role.description,
-    protected: role.protected, active: role.active, userCount: role._count.users,
-    permissions: role.grants.map(item => item.permission.key).sort()
+    protected: isRoleDefinitionProtected(role), active: role.active, userCount: role._count.users,
+    permissions: role.key === 'EMPLOYEE' ? [] : role.grants.map(item => item.permission.key).filter(key=>canGrantPermission(role.key,key)).sort()
   };
 }
 async function validatePermissionKeys(keys: string[], res: Response) {
@@ -54,7 +55,7 @@ router.get('/roles', asyncRoute(async (_req, res) => {
 router.get('/permissions', asyncRoute(async (_req, res) => {
   const rows = await db.permission.findMany({ select: { key: true, description: true }, orderBy: { key: 'asc' } });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ permissions: rows.map(row => ({ id: row.key, name: row.key, description: row.description })) });
+  res.json({ permissions: rows.map(row => ({ id: row.key, name: row.key, description: row.description, customAllowed: canGrantPermission('CUSTOM',row.key), companyAdminAllowed: canGrantPermission('COMPANY_ADMIN',row.key) })) });
 }));
 
 router.post('/roles', asyncRoute(async (req, res) => {
@@ -66,6 +67,9 @@ router.post('/roles', asyncRoute(async (req, res) => {
   }
   const input = createSchema.safeParse(req.body);
   if (!input.success) { fail(res, 400, 'INVALID_INPUT', 'Check role name, code and permissions'); return; }
+  if (['SYSTEM_ADMIN','COMPANY_ADMIN','BRANCH_MANAGER','DEPARTMENT_LEAD','EMPLOYEE','AUDITOR','ASSET_MANAGER'].includes(input.data.code) || input.data.permissions.some(key=>!canGrantPermission(input.data.code,key))) {
+    fail(res, 400, 'INVALID_PERMISSION', 'Custom roles cannot use reserved role codes or administrative permissions'); return;
+  }
   const permissions = await validatePermissionKeys(input.data.permissions, res);
   if (!permissions) return;
   try {
@@ -111,8 +115,9 @@ router.patch('/roles/:roleId', asyncRoute(async (req, res) => {
         grants: { include: { permission: { select: { key: true } } } }
       } });
       if (!role) throw new Error('ROLE_NOT_FOUND');
-      if (role.protected || ['SYSTEM_ADMIN','DEPARTMENT_LEAD'].includes(role.key)) throw new Error('PROTECTED_ROLE');
+      if (isRoleDefinitionProtected(role)) throw new Error('PROTECTED_ROLE');
       if (!role.active) throw new Error('INACTIVE_ROLE');
+      if (input.data.permissions.some(key=>!canGrantPermission(role.key,key))) throw new Error('INVALID_PERMISSION');
       const oldPermissions = role.grants.map(g => g.permission.key).sort();
       await tx.role.update({ where: { id: role.id }, data: {
         name: input.data.name, description: input.data.description
@@ -125,7 +130,9 @@ router.patch('/roles/:roleId', asyncRoute(async (req, res) => {
       // Revoke existing sessions when grants change, to force fresh authorization.
       const changes = JSON.stringify(oldPermissions) !== JSON.stringify([...input.data.permissions].sort());
       if (changes) {
-        await tx.accountInvitation.updateMany({where:{user:{roleId:role.id},usedAt:null},data:{usedAt:new Date()}});
+        if (securityPermissionsChanged(oldPermissions,input.data.permissions)) {
+          await tx.accountInvitation.updateMany({where:{user:{roleId:role.id},usedAt:null},data:{usedAt:new Date()}});
+        }
         await tx.session.updateMany({
           where: { user: { roleId: role.id }, revokedAt: null },
           data: { revokedAt: new Date() }
@@ -144,6 +151,7 @@ router.patch('/roles/:roleId', asyncRoute(async (req, res) => {
   } catch (error) {
     if (error instanceof Error && error.message === 'ROLE_NOT_FOUND') { fail(res, 404, 'NOT_FOUND', 'Role not found'); return; }
     if (error instanceof Error && error.message === 'PROTECTED_ROLE') { fail(res, 403, 'PROTECTED_ROLE', 'Protected role cannot be edited'); return; }
+    if (error instanceof Error && error.message === 'INVALID_PERMISSION') { fail(res, 400, 'INVALID_PERMISSION', 'This role cannot receive administrative or unsupported permissions'); return; }
     if (error instanceof Error && error.message === 'INACTIVE_ROLE') { fail(res, 409, 'INACTIVE_ROLE', 'Inactive role cannot be edited'); return; }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
       fail(res, 409, 'CONCURRENT_UPDATE', 'Concurrent change detected; reload and try again'); return;
