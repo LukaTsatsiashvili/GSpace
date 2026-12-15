@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Box, Check, ClipboardCheck, X } from 'lucide-react';
-import { Badge, Button, Checkbox, Input, Select, Textarea } from '../components/ui';
+import { Badge, Button, Checkbox, CheckboxRow, Input, Select, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { api, type Lookups, type Transfer } from './transfers-data';
 
@@ -169,7 +169,7 @@ export function TransferReceiptDialog({ transfer, close,onChanged }: { transfer:
         </div>
         {decisions[item.id] === 'Report issue' && !preview && <div className="tr-evidence"><label htmlFor={'tr-evidence-' + item.id}>Photo evidence (required for damage)</label>
           <Input id={'tr-evidence-' + item.id} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setFiles(p => ({ ...p, [item.id]: event.target.files?.[0] }))}/>
-          <Checkbox checked={!!damage[item.id]} onChange={()=>setDamage(p=>({...p,[item.id]:!p[item.id]}))}/> Damaged<small>JPEG, PNG or WebP, max 2 MB.</small></div>}
+          <CheckboxRow checked={!!damage[item.id]} onChange={()=>setDamage(p=>({...p,[item.id]:!p[item.id]}))}>Damaged</CheckboxRow><small className="ui-supporting-text">JPEG, PNG or WebP, max 2 MB.</small></div>}
         {preview && files[item.id] && <small className="tr-evidence-name">Selected photo: {files[item.id]?.name}</small>}
       </div>)}</div>
       {preview ? <p className="tr-info-hint ui-supporting-text">Confirm to save decisions; deferred items remain pending.</p> : <>
