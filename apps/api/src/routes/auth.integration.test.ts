@@ -1592,6 +1592,38 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await assignmentWrite('/'+mtAssignmentId+'/returns/request',leadCookies,{itemIds:[mtCustody.id]})).status,200);
     assert.equal((await assignmentWrite('/'+mtAssignmentId+'/returns/verify',leadCookies,{items:[{itemId:mtCustody.id,condition:'Good'}]})).status,200);
 
+    // Audit authorization is separate from reports and operational permissions.
+    const auditLogin=async(roleKey:string)=>{
+      const role=await db.role.findUniqueOrThrow({where:{key:roleKey}});
+      const account=await db.user.create({data:{email:'audit-'+roleKey.toLowerCase()+'@example.test',fullName:'Audit test '+roleKey,roleId:role.id,branchId:adminIdentity.branchId,active:true,credential:{create:{passwordHash:await hashPassword(password)}}}});
+      const response=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({email:account.email,password})});
+      assert.equal(response.status,200);
+      return {role,cookie:csrfCookie+'; '+response.headers.get('set-cookie')?.split(';')[0]};
+    };
+    const auditCompany=await auditLogin('COMPANY_ADMIN');
+    const auditGet=(cookie:string,path:string)=>fetch(base+'/api/v1/audit'+path,{headers:{cookie}});
+    const auditDownload=(cookie:string,category:string)=>fetch(base+'/api/v1/audit/export',{method:'POST',headers:{cookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({category,id:auditFixture.id})});
+    assert.equal((await auditGet(auditCompany.cookie,'/events?category=business')).status,200);
+    assert.equal((await auditGet(auditCompany.cookie,'/events?category=security')).status,403);
+    assert.equal((await auditGet(auditCompany.cookie,'/options?category=security')).status,403);
+    assert.equal((await auditGet(auditCompany.cookie,'/health')).status,403);
+    assert.equal((await auditDownload(auditCompany.cookie,'business')).status,403,'Reports export alone does not authorize audit exports');
+    const auditExportPermission=await db.permission.findUniqueOrThrow({where:{key:'audit.export'}});
+    await db.rolePermission.create({data:{roleId:auditCompany.role.id,permissionId:auditExportPermission.id}});
+    try{
+      assert.equal((await auditDownload(auditCompany.cookie,'business')).status,200);
+      assert.equal((await auditDownload(auditCompany.cookie,'security')).status,403);
+    }finally{await db.rolePermission.deleteMany({where:{roleId:auditCompany.role.id,permissionId:auditExportPermission.id}});}
+    assert.equal((await auditDownload(auditCompany.cookie,'business')).status,403);
+    const auditAuditor=await auditLogin('AUDITOR');
+    assert.equal((await auditGet(auditAuditor.cookie,'/events?category=business')).status,200);
+    assert.equal((await auditGet(auditAuditor.cookie,'/events?category=security')).status,403);
+    assert.equal((await auditDownload(auditAuditor.cookie,'business')).status,403);
+    const auditSecurityPermission=await db.permission.findUniqueOrThrow({where:{key:'security.view'}});
+    await db.rolePermission.create({data:{roleId:auditAuditor.role.id,permissionId:auditSecurityPermission.id}});
+    try{assert.equal((await auditGet(auditAuditor.cookie,'/events?category=security')).status,200);assert.equal((await auditGet(auditAuditor.cookie,'/health')).status,403);}
+    finally{await db.rolePermission.deleteMany({where:{roleId:auditAuditor.role.id,permissionId:auditSecurityPermission.id}});}
+
     const removeLead=await orgWrite('/departments/'+leadTestDepartmentId,'PATCH',{name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:null,active:true});
     assert.equal(removeLead.status,200);
     assert.equal((await fetch(base+'/api/v1/auth/me',{headers:{cookie:leadCookies}})).status,401);

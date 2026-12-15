@@ -63,7 +63,7 @@ function LogTable({rows,category,onOpen}:{rows:Row[];category:Category;onOpen:(r
       <td><strong>{displayTime(r.timestamp)}</strong><small title={r.id}>{r.id.slice(0,12)}…</small></td>
       {isDiagnostic(r)?<><td><strong>{r.service}</strong><small>{r.durationMs.toLocaleString()} ms</small></td>
         <td><strong>{r.operation}</strong><small>{r.requestId.slice(0,12)}…</small></td><td>{r.errorCode}</td><td><Pill value={r.severity} severity/></td><td><Pill value={r.statusCode>=500?'Failed':'Success'}/><small>HTTP {r.statusCode}</small></td></>:
-        <><td><div className="ad-person"><span className="ad-avatar">{r.actor.split(/\s+/).slice(0,2).map(x=>x[0]??'').join('').toUpperCase()}</span><div><strong>{r.actor}</strong><small>{r.branch??'Branch not recorded'}</small></div></div></td>
+        <><td><div className="ad-person"><span className="ad-avatar">{r.actor.split(/\s+/).slice(0,2).map(x=>x[0]??'').join('').toUpperCase()}</span><div><strong>{r.actor}</strong><small>{r.branch?r.branch+' (current directory label)':'Branch not recorded'}</small></div></div></td>
         <td><strong>{readable(r.action)}</strong><small>{r.module}</small></td><td><strong>{r.entity}</strong>{r.entityId&&r.entityId!==r.entity&&<small title={r.entityId}>{r.entityId.slice(0,16)}…</small>}</td>
         <td><Pill value={r.result}/></td><td><Pill value={r.severity} severity/></td></>}
       <td className="ad-row-action"><ArrowLeftRight size={16}/></td>
@@ -112,7 +112,7 @@ function Detail({row,category,close,canExport}:{row:Row;category:Category;close:
   useEffect(()=>{const controller=new AbortController();auditApi.detail(category,row.id,controller.signal).then(setDetail).catch(e=>{if(!isAbort(e))setError(err(e));});return()=>controller.abort();},[row.id,category]);
   const r=detail?.event;
   const fields=r?isDiagnostic(r)?[['Event ID',r.id],['Timestamp',displayTime(r.timestamp)],['Service',r.service],['Operation',r.operation],['Error code',r.errorCode],['HTTP status',String(r.statusCode)],['Duration',r.durationMs+' ms'],['Request ID',r.requestId]]:
-    [['Event ID',r.id],['Timestamp',displayTime(r.timestamp)],['Actor',r.actor],['Actor ID',text(r.actorId)],['Module',r.module],['Action',r.action],['Entity',r.entity],['Entity ID',text(r.entityId)],['Target user',text(r.target)],['Recorded branch',text(r.branch)],['Request ID','Not recorded'],['IP address','Not recorded']]:[];
+    [['Event ID',r.id],['Timestamp',displayTime(r.timestamp)],['Actor',r.actor],['Actor ID',text(r.actorId)],['Module',r.module],['Action',r.action],['Entity',r.entity],['Entity ID',text(r.entityId)],['Target user',text(r.target)],['Recorded branch (current directory label)',text(r.branch)],['Request ID','Not recorded'],['IP address','Not recorded']]:[];
   const changes=Array.from(new Set([...Object.keys(detail?.before??{}),...Object.keys(detail?.after??{})]));
   const snapshot=(name:string,values:Snapshot|undefined)=><div className="ad-change-card"><div className={'ad-change-head '+(name==='Previous values'?'previous':'next')}>{name}</div>{changes.map(k=><div key={k}><p className="ui-supporting-text">{k}</p><strong>{text(values?.[k])}</strong></div>)}</div>;
   async function download(){setBusy(true);try{await exportAudit({category,id:row.id});toast.success('Event exported');}catch(e){toast.error(err(e));}finally{setBusy(false);}}
@@ -124,7 +124,7 @@ function Detail({row,category,close,canExport}:{row:Row;category:Category;close:
       {!isDiagnostic(r)?<><section className="ad-detail-section"><h3>Changed fields · Before / After</h3>
         {changes.length?<div className="ad-change-grid">{snapshot('Previous values',detail?.before)}{snapshot('New values',detail?.after)}</div>:<p className="ad-muted-copy ui-supporting-text">No displayable before/after values were recorded for this event.</p>}</section>
         {!!Object.keys(detail?.context??{}).length&&<section className="ad-detail-section"><h3>Recorded context</h3><div className="ad-summary-grid">{Object.entries(detail?.context??{}).map(([k,v])=><div key={k}><small>{k}</small><strong>{text(v)}</strong></div>)}</div></section>}
-        <section className="ad-detail-section"><h3>Security & integrity</h3><p className="ad-muted-copy ui-supporting-text">Raw payloads, credentials, private notes and financial amounts are excluded. Missing historical fields are not reconstructed from current assignments.</p></section></>:
+        <section className="ad-detail-section"><h3>Security & integrity</h3><p className="ad-muted-copy ui-supporting-text">Raw payloads, credentials, private notes and financial amounts are excluded. Legacy actor names may use the current directory label; recorded branch IDs are shown with current directory labels where available. Missing historical fields are not reconstructed from current assignments.</p></section></>:
         <section className="ad-detail-section"><h3>Diagnostic summary</h3><p className="ad-muted-copy ui-supporting-text">{r.statusCode>=500?'An API request returned a server error.':'A completed API request exceeded the monitoring threshold of 2 seconds.'} This is an observed request, not a tracked incident or a recovery confirmation. No request payload or stack trace is stored here.</p></section>}
     </>}
   </Modal>;
@@ -151,7 +151,8 @@ function RetentionPanel({data}:{data:Retention}){
 export default function AuditPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const {user}=useAuth(),toast=useToast();
   const p=user.role.permissions,system=user.role.key==='SYSTEM_ADMIN'&&p.includes('security.view');
-  const tabs:Tab[]=[...(p.includes('audit.view')?['Business Audit' as const]:[]),...(p.includes('security.view')?['Security Audit' as const]:[]),...(system?['Diagnostics','System Health','Retention'] as const:[])];
+  const security=(user.role.key==='SYSTEM_ADMIN'||user.role.key==='AUDITOR')&&p.includes('security.view');
+  const tabs:Tab[]=[...(p.includes('audit.view')?['Business Audit' as const]:[]),...(security?['Security Audit' as const]:[]),...(system?['Diagnostics','System Health','Retention'] as const:[])];
   const [selected,setSelected]=useState<Tab>(tabs[0]??'Business Audit'),tab=tabs.includes(selected)?selected:tabs[0]??'Business Audit';
   const [filters,setFilters]=useState<Filters>({...initial}),[page,setPage]=useState(1),[refresh,setRefresh]=useState(0),[anchor,setAnchor]=useState(Date.now);
   const [rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0),[options,setOptions]=useState<Options>(emptyOptions);
@@ -159,7 +160,7 @@ export default function AuditPage({notificationTarget}:{notificationTarget?:Noti
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[summaryError,setSummaryError]=useState(''),[optionsError,setOptionsError]=useState('');
   const [advanced,setAdvanced]=useState(false),[detail,setDetail]=useState<Row|null>(null),[exporting,setExporting]=useState(false);
   useNotificationTarget(notificationTarget,true,async(target,signal)=>{const kind:Category=target.entityType==='diagnostic'?'diagnostics':'security';const result=await auditApi.detail(kind,target.entityId,signal);if(!signal.aborted){setSelected(kind==='diagnostics'?'Diagnostics':'Security Audit');setDetail(result.event);}});
-  const category=categoryOf(tab),canExport=p.includes('reports.export');
+  const category=categoryOf(tab),canExport=p.includes('audit.export');
   const query=useMemo(()=>category?queryFor(category,filters,anchor):null,[category,filters,anchor]);
   const change=(key:keyof Filters,v:string)=>{setFilters(f=>({...f,[key]:v}));setPage(1);};
   const reset=()=>{setFilters({...initial});setPage(1);setAnchor(Date.now());};
@@ -193,7 +194,7 @@ export default function AuditPage({notificationTarget}:{notificationTarget?:Noti
       actions={<>{category&&canExport&&<Button icon={<ArrowDownToLine size={16}/>} disabled={exporting||loading||!query||!total||total>1000} onClick={download}>Export logs</Button>}<Button variant="primary" icon={<RefreshCw size={15}/>} onClick={reload}>Refresh</Button></>}/>
     <div className="ad-kpis">
       {metric('Audit events · past 24h',visibleEvents,'Categories you may access')}
-      {p.includes('security.view')&&metric('Failed security events · 24h',summary?.failed??null,'Recorded failed events')}
+      {security&&metric('Failed security events · 24h',summary?.failed??null,'Recorded failed events')}
       {system&&metric('Critical errors · past 24h',summary?.critical??null,'Recorded HTTP 5xx')}
       {system&&metric('API process uptime',health?Math.floor(health.uptimeSeconds/60)+' min':null,health?'Current process, not availability':'Open System Health to check')}
     </div>{summaryError&&<p className="ad-error" role="alert">{summaryError}</p>}

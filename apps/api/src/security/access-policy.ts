@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   'licenses.manage': 'Change seats and renewals',
   'reports.export': 'Generate audited reports',
   'audit.view': 'Read immutable business event history',
+  'audit.export': 'Export authorized audit and diagnostic records',
   'security.view': 'Inspect sensitive security events',
   'users.manage': 'Create, update and disable accounts',
   'roles.manage': 'Change role permissions with authorization',
@@ -36,19 +37,20 @@ export const isSecuritySensitivePermission = (key: string) =>
   isAdministrativePermission(key) || key === 'security.view';
 export const canGrantPermission = (roleKey: string, key: string) =>
   Object.prototype.hasOwnProperty.call(PERMISSIONS, key) &&
-  (!isAdministrativePermission(key) || ['SYSTEM_ADMIN', 'COMPANY_ADMIN'].includes(roleKey));
+  (!isAdministrativePermission(key) || ['SYSTEM_ADMIN', 'COMPANY_ADMIN'].includes(roleKey)) &&
+  (key!=='audit.export'||['SYSTEM_ADMIN','COMPANY_ADMIN','AUDITOR'].includes(roleKey));
 export function securityPermissionsChanged(before: readonly string[], after: readonly string[]) {
   return [...new Set([...before, ...after])].some(key =>
     isSecuritySensitivePermission(key) && before.includes(key) !== after.includes(key));
 }
 const roleDefinitions: { key: string; name: string; description: string; permissions: PermissionKey[]; protected?: boolean }[] = [
   { key: 'SYSTEM_ADMIN', name: 'System Administrator', description: 'Protected system-wide administrator', permissions: all, protected: true },
-  { key: 'COMPANY_ADMIN', name: 'Company Administrator', description: 'Company operations and user management', permissions: all.filter(p => !['finance.view', 'finance.edit', 'audit.view', 'security.view', 'roles.manage', 'settings.manage'].includes(p)) },
+  { key: 'COMPANY_ADMIN', name: 'Company Administrator', description: 'Company operations and user management', permissions: all.filter(p => !['finance.view', 'finance.edit', 'audit.export', 'security.view', 'roles.manage', 'settings.manage'].includes(p)) },
   { key: 'BRANCH_MANAGER', name: 'Branch Manager', description: 'One assigned branch', permissions: BRANCH_MANAGER_PERMISSIONS },
   { key: 'DEPARTMENT_LEAD', name: 'Department Lead', description: 'Operational manager of appointed office departments', permissions: BRANCH_MANAGER_PERMISSIONS },
   { key: 'ASSET_MANAGER', name: 'Asset Manager', description: 'Manage asset lifecycle operations', permissions: ['assets.view', 'assets.create', 'assets.edit', 'assignments.manage', 'transfers.manage', 'inventory.manage', 'maintenance.manage', 'licenses.manage', 'approvals.request', 'approvals.review'] },
   { key: 'EMPLOYEE', name: 'Employee', description: 'Asset-custody directory record; no application login', permissions: [] },
-  { key: 'AUDITOR', name: 'Auditor', description: 'Read permitted business and security records', permissions: ['assets.view', 'finance.view', 'audit.view', 'security.view', 'reports.export'] }
+  { key: 'AUDITOR', name: 'Auditor', description: 'Read permitted business and security records', permissions: ['assets.view', 'audit.view', 'reports.export'] }
 ];
 
 /** Initialize a new catalog; preserve existing grants except the immutable System Administrator. */
