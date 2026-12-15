@@ -183,6 +183,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(retailBrand.status,201);const retailBrandId=(await retailBrand.json() as {id:string}).id;
     const retailStore=await orgPost('/branches',{name:'Integration Store',code:'INTEGRATION_STORE',city:'Tbilisi',managerId:null,active:true,kind:'STORE',businessUnitId:retailUnitId,brandId:retailBrandId});
     assert.equal(retailStore.status,201);const retailStoreId=(await retailStore.json() as {id:string}).id;
+    assert.equal((await orgPost('/departments',{name:'Invalid store department',branchId:retailStoreId,leadUserId:null,active:true})).status,400);
     const forbiddenStoreUser=await fetch(base+'/api/v1/admin/users',{method:'POST',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({name:'Invalid Store Account',email:'invalid-store@example.test',roleId:createdRole.id,branchId:retailStoreId,departmentId:null,active:false})});
     assert.equal(forbiddenStoreUser.status,403);
     const storeEmployeeRole=await db.role.findUniqueOrThrow({where:{key:'EMPLOYEE'}});
@@ -525,6 +526,22 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       name: 'Test Organization Branch', city: 'Tbilisi', managerId: null, active: false
     });
     assert.equal(disableBranchWithDepartment.status, 409);
+
+    const employeeRoleForClosure=await db.role.findUniqueOrThrow({where:{key:'EMPLOYEE'}});
+    const closureMember=await db.user.create({data:{email:'closure-member@example.test',fullName:'Closure member',roleId:employeeRoleForClosure.id,branchId,departmentId}});
+    const closeDepartment=()=>orgWrite('/departments/'+departmentId,'PATCH',{name:'Support',branchId,leadUserId:null,active:false});
+    const blockedMember=await closeDepartment();
+    assert.equal(blockedMember.status,409);
+    assert.match(await blockedMember.text(),/active employees/);
+    await db.user.delete({where:{id:closureMember.id}});
+    const closureAsset=await db.resource.create({data:{assetCode:'AST-CLOSURE-FIXTURE',name:'Closure fixture',category:'Other',branchId,departmentId,status:'AVAILABLE'}});
+    const blockedAsset=await closeDepartment();
+    assert.equal(blockedAsset.status,409);
+    assert.match(await blockedAsset.text(),/non-retired resources/);
+    await db.resource.update({where:{id:closureAsset.id},data:{status:'RETIRED'}});
+    assert.equal((await closeDepartment()).status,200,'Retired asset history must not block closure');
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:closureAsset.id}})).status,'RETIRED');
+    await db.resource.delete({where:{id:closureAsset.id}});
 
     const updateDepartment = await orgWrite('/departments/' + departmentId, 'PATCH', {
       name: 'Support Operations', branchId, leadUserId: null, active: false

@@ -63,6 +63,7 @@ async function validOrganization(branchId: string, departmentId: string | null, 
   const branch = await client.branch.findUnique({ where: { id: branchId } });
   if (!branch?.active || !canBelongToBranch(roleKey,branch.kind)) return false;
   if (!departmentId) return true;
+  if (branch.kind==='STORE') return false;
   const department = await client.department.findUnique({ where: { id: departmentId } });
   return !!department?.active && department.branchId === branchId;
 }

@@ -87,13 +87,13 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
   const [unitId,setUnitId]=useState(branch?.businessUnitId??'');
   const [brandId,setBrandId]=useState(branch?.brandId??'');
   const [city, setCity] = useState(branch?.city ?? '');
-  const [branchId, setBranchId] = useState(department?.branchId ?? organization.branches.find(b => b.active)?.id ?? '');
+  const [branchId, setBranchId] = useState(department?.branchId ?? organization.branches.find(b => b.active && b.kind!=='STORE')?.id ?? '');
   const [leaderId, setLeaderId] = useState(branch?.manager?.id ?? department?.lead?.id ?? '');
   const [active, setActive] = useState(selected?.active ?? true);
   const [review, setReview] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const branchOptions = organization.branches.filter(b => b.active || b.id === department?.branchId);
+  const branchOptions = organization.branches.filter(b => (b.active && b.kind!=='STORE') || b.id === department?.branchId);
   const chosenBranch = organization.branches.find(b => b.id === branchId);
   const employees = organization.users.filter(u =>
     u.branchId === (kind === 'branches' ? branch?.id : branchId) &&
@@ -114,6 +114,12 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
     }
     if (kind === 'departments' && (!chosenBranch || active && !chosenBranch.active)) {
       setError('Please select an active branch.'); return;
+    }
+    if (kind === 'departments' && chosenBranch?.kind==='STORE' && (active || !department || department.branchId!==chosenBranch.id)) {
+      setError('Stores cannot contain departments.'); return;
+    }
+    if (kind === 'departments' && !active && department?.active && leaderId) {
+      setError('Choose Unassigned before disabling this department.'); return;
     }
     if (kind === 'departments' && leaderId && !chosenLeader) {
       setError('Select an active member of this department or choose Unassigned.'); return;
@@ -198,11 +204,11 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
         options={['Active', 'Inactive']} onChange={value => setActive(value === 'Active')}/></Field>
     </div>}
     {kind === 'branches' && <p className="am-info">
-      Branch deactivation is blocked while it has active employees, active departments or any assets.
+      Branch deactivation requires resolving active employees, departments, non-retired assets, inventory and open operational responsibilities.
       Branch codes remain immutable after creation.
     </p>}
     {kind === 'departments' && <p className="am-info">
-      Departments retain their history when deactivated. A department with members cannot move to another branch.
+      Stores cannot contain departments. Deactivation requires resolving active members, non-retired assets, inventory and open responsibilities. Completed history is retained.
     </p>}
     {error && <p className="am-error" role="alert">{error}</p>}
   </Dialog>;

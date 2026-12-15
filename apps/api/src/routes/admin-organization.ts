@@ -1,4 +1,5 @@
 import { syncDepartmentLeadRole } from '../security/organization-policy.js';
+import { organizationClosureBlockers } from '../security/organization-closure.js';
 import { Prisma } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -74,6 +75,7 @@ async function nameUsed(tx: Prisma.TransactionClient, kind: 'branch' | 'departme
 }
 function knownError(res: Response, err: unknown, mapping: Record<string, [number, string]>, conflict: string) {
   const message = err instanceof Error ? err.message : '';
+  if (message.startsWith('ORGANIZATION_IN_USE:')) { fail(res,409,'ORGANIZATION_IN_USE',message.slice('ORGANIZATION_IN_USE:'.length)); return true; }
   const found = mapping[message];
   if (found) { fail(res, found[0], message, found[1]); return true; }
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034') {fail(res,409,'CONCURRENT_UPDATE','Reload and retry the change');return true;}
@@ -187,15 +189,13 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       if(before.kind!=='LEGACY'&&input.data.kind==='LEGACY')throw Error('INVALID_CLASSIFICATION');
       await validateClassification(tx,{...before,...input.data},before.id);
       if (!await validLeader(tx, input.data.managerId, before.id)) throw Error('INVALID_MANAGER');
-      if (!input.data.active) {
-        const [users, assets, departments, stock] = await Promise.all([
-          tx.user.count({ where: { branchId: before.id, active: true } }),
-          tx.resource.count({ where: { branchId: before.id } }),
-          tx.department.count({ where: { branchId: before.id, active: true } }),
-          tx.inventoryStock.count({where:{location:{branchId:before.id},onHand:{gt:0}}})
-        ]);
-        if (users || assets || departments || stock) throw Error('BRANCH_IN_USE');
+      if (before.active && !input.data.active) {
+        const blockers = await organizationClosureBlockers(tx,{branchId:before.id});
+        if (blockers.length) throw Error('ORGANIZATION_IN_USE:Resolve before disabling this branch: '+blockers.join(', ')+'.');
       }
+      if (input.data.kind === 'STORE' && before.kind !== 'STORE' &&
+          (await tx.department.count({where:{branchId:before.id,active:true}}) ||
+           await tx.user.count({where:{branchId:before.id,active:true,departmentId:{not:null}}}))) throw Error('STORE_DEPARTMENTS');
       if(before.kind==='OFFICE'&&input.data.kind!==undefined&&input.data.kind!=='OFFICE'&&await tx.inventoryLocation.count({where:{branchId:before.id,departmentId:{not:null}}}))throw Error('BRANCH_IN_USE');
       await tx.branch.update({ where: { id: before.id }, data: input.data });
       if(!input.data.active || (input.data.kind!==undefined&&input.data.kind!==before.kind)){
@@ -220,6 +220,7 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       STORE_ROLE_CONFLICT:[409,'Move or change active non-manager login roles before classifying as a store'],
       BRANCH_EXISTS: [409, 'A branch with this name already exists'],
       INVALID_MANAGER: [400, 'Manager must be an active employee of the same branch'],
+      STORE_DEPARTMENTS: [409, 'Resolve active departments and their memberships before classifying this branch as a store'],
       BRANCH_IN_USE: [409, 'Reconcile users, departments, resources and inventory before disabling or reclassifying this branch']
     }, 'Duplicate branch name')) return;
     throw err;
@@ -233,6 +234,7 @@ router.post('/organization/departments', writePermission, run(async (req, res) =
     const record = await db.$transaction(async tx => {
       const branch = await tx.branch.findUnique({ where: { id: input.data.branchId } });
       if (!branch?.active) throw Error('BRANCH_UNAVAILABLE');
+      if (branch.kind==='STORE') throw Error('STORE_DEPARTMENTS');
       if (input.data.leadUserId) throw Error('LEAD_DEPARTMENT_NOT_CREATED');
       if (await nameUsed(tx, 'department', input.data.name, branch.id)) throw Error('DEPARTMENT_EXISTS');
       const created = await tx.department.create({ data: input.data });
@@ -246,6 +248,7 @@ router.post('/organization/departments', writePermission, run(async (req, res) =
   } catch (err) {
     if (knownError(res, err, {
       BRANCH_UNAVAILABLE: [400, 'Choose an active branch'],
+      STORE_DEPARTMENTS: [400, 'Stores cannot contain departments'],
       LEAD_DEPARTMENT_NOT_CREATED: [400, 'Create the department and add its employees before assigning a department lead'],
       DEPARTMENT_EXISTS: [409, 'A department with this name already exists in this branch']
     }, 'Duplicate department name')) return;
@@ -265,7 +268,12 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
       const branch = await tx.branch.findUnique({ where: { id: input.data.branchId } });
       if (!branch || input.data.active && !branch.active) throw Error('BRANCH_UNAVAILABLE');
       if (before.branchId !== branch.id && (before._count.users||before._count.resources||before._count.outgoingTransfers||before._count.incomingTransfers||before._count.inventoryLocations||before._count.licenses)) throw Error('DEPARTMENT_IN_USE');
-      if(!input.data.active&&await tx.inventoryStock.count({where:{location:{departmentId:before.id},onHand:{gt:0}}}))throw Error('DEPARTMENT_IN_USE');
+      if (branch.kind==='STORE' && (input.data.active || before.branchId !== branch.id)) throw Error('STORE_DEPARTMENTS');
+      if (before.active && !input.data.active) {
+        const blockers = await organizationClosureBlockers(tx,{departmentId:before.id});
+        if (blockers.length) throw Error('ORGANIZATION_IN_USE:Resolve before disabling this department: '+blockers.join(', ')+'.');
+        if (input.data.leadUserId) throw Error('INACTIVE_LEAD');
+      }
       if (!await validDepartmentLead(tx, input.data.leadUserId, branch.id, before.id)) throw Error('INVALID_LEAD');
       if (await nameUsed(tx, 'department', input.data.name, branch.id, before.id)) throw Error('DEPARTMENT_EXISTS');
       await tx.department.update({ where: { id: before.id }, data: input.data });
@@ -285,6 +293,8 @@ router.patch('/organization/departments/:departmentId', writePermission, run(asy
     if (knownError(res, err, {
       DEPARTMENT_NOT_FOUND: [404, 'Department not found'],
       BRANCH_UNAVAILABLE: [400, 'Active departments require an active branch'],
+      STORE_DEPARTMENTS: [400, 'Stores cannot contain active departments'],
+      INACTIVE_LEAD: [400, 'Clear the department lead before disabling the department'],
       DEPARTMENT_IN_USE: [409, 'Reconcile department members, resources, transfer history, licenses and inventory before changing its branch or disabling it'],
       INVALID_LEAD: [400, 'The lead must be an active employee of this department and its primary branch'],
       DEPARTMENT_EXISTS: [409, 'A department with this name already exists in this branch']
