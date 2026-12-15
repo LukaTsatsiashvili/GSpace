@@ -702,8 +702,16 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       recipientId: employee.id, resourceIds: [incompleteResource.id], dueAt: null, notes: ''
     });
     assert.equal(deniedIssue.status, 401);
+    const issueFixture={recipientId:employee.id,resourceIds:[incompleteResource.id],dueAt:null,notes:''};
+    await db.resource.update({where:{id:incompleteResource.id},data:{condition:'Damaged'}});
+    assert.equal((await assignmentWrite('/',both,issueFixture)).status,409);
+    const damagedLookups=await fetch(base+'/api/v1/assignments/lookups',{headers:{cookie:both}});
+    assert.ok(!(await damagedLookups.json() as {availableAssets:{id:string}[]}).availableAssets.some(a=>a.id===incompleteResource.id));
+    await db.resource.update({where:{id:incompleteResource.id},data:{condition:'Poor'}});
+    assert.equal((await assignmentWrite('/',both,issueFixture)).status,400);
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:incompleteResource.id}})).status,'AVAILABLE');
     const createdAssignment = await assignmentWrite('/', both, {
-      recipientId: employee.id, resourceIds: [incompleteResource.id], dueAt: null, notes: '=1+1'
+      recipientId: employee.id, resourceIds: [incompleteResource.id], dueAt: null, notes: '=1+1 — Inspected and suitable for use'
     });
     assert.equal(createdAssignment.status, 201);
     const assignmentId = (await createdAssignment.json() as { id: string }).id;
@@ -837,6 +845,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     })).status, 401);
     assert.equal((await assignmentWrite('/' + secondTransferId + '/receipt', both, {
       decisions: [{ itemId: nextItem.id, decision: 'ACCEPT', notes: '' }]
+    })).status, 403);
+    assert.equal((await assignmentWrite('/' + secondTransferId + '/receipt', managerCookies, {
+      onBehalfOf:true,decisions: [{ itemId: nextItem.id, decision: 'ACCEPT', notes: 'Independent manager witnessed handover' }]
     })).status, 200);
     assert.equal((await db.assignmentItem.findUniqueOrThrow({ where: { id: originalItem.id } })).status, 'TRANSFERRED');
     const acceptedTransferResource = await fetch(base + '/api/v1/resources/' + incompleteResource.id,
@@ -1309,6 +1320,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const leadIssue={recipientId:ownDeptEmployee.id,resourceIds:[ownDeptAsset.id],notes:'Department handover'};
     assert.equal((await assignmentWrite('/',leadCookies,{...leadIssue,recipientId:leadOtherEmployee.id})).status,400);
     assert.equal((await assignmentWrite('/',leadCookies,{...leadIssue,resourceIds:[otherDeptAsset.id]})).status,400);
+    assert.equal((await assignmentWrite('/',both,{...leadIssue,resourceIds:[otherDeptAsset.id]})).status,400,'Central administrator cannot implicitly reallocate an asset');
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:otherDeptAsset.id}})).departmentId,null);
     const leadAssignmentResponse=await assignmentWrite('/',leadCookies,leadIssue);assert.equal(leadAssignmentResponse.status,201);
     const leadAssignmentId=(await leadAssignmentResponse.json() as {id:string}).id;
     const leadItem=await db.assignmentItem.findFirstOrThrow({where:{assignmentId:leadAssignmentId}});
