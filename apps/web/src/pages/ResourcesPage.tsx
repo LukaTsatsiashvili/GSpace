@@ -137,7 +137,7 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
     <aside className="rs-drawer" role="dialog" aria-modal="true" aria-labelledby="rs-drawer-title"
       onMouseDown={event => event.stopPropagation()}>
       <div className="rs-drawer-header"><div><h2 id="rs-drawer-title">Resource details</h2>
-        <p>Asset register / {resource.assetCode}</p></div>
+        <p className="ui-supporting-text">Asset register / {resource.assetCode}</p></div>
         <button className="rs-close" aria-label="Close resource details" onClick={close}><X size={18}/></button>
       </div>
       <div className="rs-drawer-identity"><div className="rs-detail-hero"><span className="rs-hero-icon"><Icon size={24}/></span>
@@ -153,7 +153,7 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
         {tab === 'Overview' && <>
           {missingRequired.length > 0 && <div className="rs-required-summary" role="status">
             <strong>Required specifications pending</strong>
-            <p>{missingRequired.map(field => field.label).join(', ')}.
+            <p className="ui-supporting-text">{missingRequired.map(field => field.label).join(', ')}.
               {canEdit ? ' Open Edit resource to complete these fields.' :
                 ' An authorized editor can complete these fields later.'}</p>
           </div>}
@@ -205,12 +205,12 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
               'Document added' : event.action === 'DOCUMENT_DELETED' ? 'Document deleted' : event.action}</strong>
             {auditFileLabel(event) && <span className="rs-audit-file">{auditFileLabel(event)}</span>}
             <span>{formatDate(event.createdAt)} · {event.actorName}</span>
-          </li>)}</ol> : !auditError && <p className="rs-muted">No audit history to display.</p>}
+          </li>)}</ol> : !auditError && <p className="rs-muted ui-supporting-text">No audit history to display.</p>}
         </div>}
         {tab === 'Assignments' && <ResourceAssignments resourceId={resource.id}/>}
         {tab === 'Maintenance' && <div className="rs-tab-empty">
           <ClipboardList size={25}/><strong>Maintenance</strong>
-          <p>Real maintenance events will appear after the Maintenance workflow's backend is connected.
+          <p className="ui-supporting-text">Real maintenance events will appear after the Maintenance workflow's backend is connected.
             No demonstration events are shown.</p>
         </div>}
         {error && <p className="rs-error" role="alert">{error}</p>}
@@ -227,14 +227,14 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
         </div>
       </div>
       {lifecycle&&<div className="rs-drawer-inline-overlay" onMouseDown={()=>{if(!busy)setLifecycle(false);}}><div className="rs-edit-notice" role="dialog" aria-modal="true" aria-label="Confirm lifecycle change" onMouseDown={e=>e.stopPropagation()}>
-        <h3>{resource.status==='RETIRED'?'Restore resource?':'Retire resource?'}</h3><p>{resource.assetCode} · History is preserved. Open responsibilities must be resolved first.</p>
+        <h3>{resource.status==='RETIRED'?'Restore resource?':'Retire resource?'}</h3><p className="ui-supporting-text">{resource.assetCode} · History is preserved. Open responsibilities must be resolved first.</p>
         <Textarea aria-label="Reason" placeholder="Reason (at least 10 characters)" rows={3} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1000}/>
         {resource.status==='RETIRED'&&<Select label="Condition" value={restoreCondition} options={['Excellent','Good','Fair','Poor','Damaged']} onChange={v=>setRestoreCondition(v as ResourceCondition)}/>}
         {error&&<p className="rs-error" role="alert">{error}</p>}<div className="rs-confirm-actions"><Button disabled={busy} onClick={()=>setLifecycle(false)}>Cancel</Button><Button variant="primary" disabled={busy||reason.trim().length<10} onClick={()=>void changeLifecycle()}>{busy?'Saving...':'Confirm'}</Button></div></div></div>}
       {confirmDelete && <div className="rs-drawer-inline-overlay" onMouseDown={() => { if (!busy) setConfirmDelete(false); }}>
         <div className="rs-edit-notice" role="alertdialog" aria-modal="true" aria-label="Confirm resource deletion"
           onMouseDown={e => e.stopPropagation()}>
-          <h3>Delete unused resource?</h3><p>Delete {resource.assetCode} and its documents? The audit history remains.
+          <h3>Delete unused resource?</h3><p className="ui-supporting-text">Delete {resource.assetCode} and its documents? The audit history remains.
             This action cannot be undone.</p>
           {error && <p className="rs-error" role="alert">{error}</p>}
           <div className="rs-confirm-actions"><Button disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</Button>
@@ -351,7 +351,7 @@ export default function ResourcesPage({notificationTarget}:{notificationTarget?:
           {view === 'list' ? <Grid2X2 size={16}/> : <List size={16}/>}
           {view === 'list' ? 'Cards' : 'List'}</button>
       </div>
-      {error && <div className="rs-empty" role="alert"><p>{error}</p>
+      {error && <div className="rs-empty" role="alert"><p className="ui-supporting-text">{error}</p>
         <Button onClick={() => { void load(); }}>Retry</Button></div>}
       {loading ? <div className="rs-empty">Loading resources from PostgreSQL...</div> :
         view === 'list' ? <div className="rs-table-scroll"><table className="rs-table">
@@ -385,7 +385,7 @@ export default function ResourcesPage({notificationTarget}:{notificationTarget?:
           })}</div>}
       {!loading && !visible.length && !error && <div className="rs-empty">
         <Boxes size={28}/><h3>No resources found</h3>
-        <p>{resources.length ? 'Try another search or clear the filters.' : 'Register your first resource to begin.'}</p>
+        <p className="ui-supporting-text">{resources.length ? 'Try another search or clear the filters.' : 'Register your first resource to begin.'}</p>
         {resources.length > 0 && <Button onClick={clearFilters}>Clear filters</Button>}
       </div>}
       <div className="rs-catalog-foot"><span><strong>{visible.length}</strong> actual records shown

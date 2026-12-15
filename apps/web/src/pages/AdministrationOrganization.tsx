@@ -53,7 +53,7 @@ function Dialog({ title, subtitle, close, children, footer }: {
   return <div className="am-overlay am-center" onMouseDown={close}>
     <section className="am-modal am-form-modal" role="dialog" aria-modal="true" aria-label={title}
       onMouseDown={event => event.stopPropagation()}>
-      <header className="am-modal-header"><div><h2>{title}</h2><p>{subtitle}</p></div>
+      <header className="am-modal-header"><div><h2>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
         <button type="button" className="am-close" aria-label="Close" onClick={close}><X size={16}/></button>
       </header>
       <div className="am-modal-body">{children}</div>
@@ -191,7 +191,7 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
         <Field label="Branch manager">{branch && (supportsManager||branch.manager) ? <>
           <Select label="Branch manager" value={chosenLeader ? leaderOption(chosenLeader) : leaderId ? 'Current manager is not eligible' : 'Unassigned'}
           options={choices} onChange={value => setLeaderId(employees.find(u => leaderOption(u) === value)?.id ?? '')}/>
-          <small className="am-muted">Appointment grants the role. Issue an activation or reset link in Users after appointment; removal revokes access.</small></> :
+          <small className="am-muted ui-supporting-text">Appointment grants the role. Issue an activation or reset link in Users after appointment; removal revokes access.</small></> :
           <Input readOnly value={supportsManager?'Assign after creating the branch':'Department leads / central administration'}/>}</Field>
       </> : <>
         <Field label="Primary branch *"><Select label="Primary branch" value={chosenBranch?.name ?? ''}
@@ -200,18 +200,18 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
           <Select label="Department lead"
             value={chosenLeader ? leaderOption(chosenLeader) : leaderId ? 'Current lead is not eligible' : 'Unassigned'} options={choices}
             onChange={value => {setLeaderId(employees.find(u => leaderOption(u) === value)?.id ?? '');setError('');}}/>
-          {!employees.length && <small className="am-muted">No eligible employees in this department.</small>}
-          {leaderId && !chosenLeader && <small className="am-muted">The current lead ({department.lead?.name ?? 'Unknown'}) is not an active member of this department. Select an eligible member or Unassigned.</small>}
-        </> : <><Input readOnly value="Assign after creating the department"/><small className="am-muted">Add employees to this department first.</small></>}</Field>
+          {!employees.length && <small className="am-muted ui-supporting-text">No eligible employees in this department.</small>}
+          {leaderId && !chosenLeader && <small className="am-muted ui-supporting-text">The current lead ({department.lead?.name ?? 'Unknown'}) is not an active member of this department. Select an eligible member or Unassigned.</small>}
+        </> : <><Input readOnly value="Assign after creating the department"/><small className="am-muted ui-supporting-text">Add employees to this department first.</small></>}</Field>
       </>}
       <Field label="Status"><Select label="Status" value={active ? 'Active' : 'Inactive'}
         options={['Active', 'Inactive']} onChange={value => setActive(value === 'Active')}/></Field>
     </div>}
-    {kind === 'branches' && <p className="am-info">
+    {kind === 'branches' && <p className="am-info ui-supporting-text">
       Branch deactivation requires resolving active employees, departments, non-retired assets, inventory and open operational responsibilities.
       Branch codes remain immutable after creation.
     </p>}
-    {kind === 'departments' && <p className="am-info">
+    {kind === 'departments' && <p className="am-info ui-supporting-text">
       Stores cannot contain departments. Deactivation requires resolving active members, non-retired assets, inventory and open responsibilities. Completed history is retained.
     </p>}
     {error && <p className="am-error" role="alert">{error}</p>}

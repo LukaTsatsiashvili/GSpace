@@ -21,7 +21,7 @@ export function PreviewMessage({ title, description, close }: { title: string; d
   return <div className="ap-preview-layer" onMouseDown={close}>
     <section className="ap-preview-message" role="alertdialog" aria-modal="true" aria-labelledby="ap-message-title" onMouseDown={event => event.stopPropagation()}>
       <span className="ap-preview-icon"><ClipboardCheck size={23}/></span>
-      <h3 id="ap-message-title">{title}</h3><p>{description}</p>
+      <h3 id="ap-message-title">{title}</h3><p className="ui-supporting-text">{description}</p>
       <Button variant="primary" onClick={close}>Got it</Button>
     </section>
   </div>;
@@ -32,7 +32,7 @@ function Field({ label, required = false, children }: { label: string; required?
 }
 
 function ModalHeader({ eyebrow, title, subtitle, close, id }: { eyebrow: string; title: string; subtitle: string; close: () => void; id: string }) {
-  return <header className="ap-modal-head"><div><Badge tone="blue">{eyebrow}</Badge><h2 id={id}>{title}</h2><p>{subtitle}</p></div>
+  return <header className="ap-modal-head"><div><Badge tone="blue">{eyebrow}</Badge><h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
     <button className="ap-close" type="button" aria-label="Close dialog" onClick={close}><X size={17}/></button>
   </header>;
 }
@@ -89,7 +89,7 @@ export function NewRequestDialog({ close }: { close: () => void }) {
             <div><span>Branch</span><strong>{branch}</strong></div>
             <div><span>Estimated amount</span><strong>{amount.trim() ? currency(Number(amount)) : 'Not set'}</strong></div>
           </div>
-          <section className="ap-review-section"><h3>Reason</h3><p>{reason.trim()}</p></section>
+          <section className="ap-review-section"><h3>Reason</h3><p className="ui-supporting-text">{reason.trim()}</p></section>
           {Object.values(additionalFields).some(value => value.trim()) && <section className="ap-review-section">
             <h3>Type-specific information</h3>
             <dl className="ap-extra-summary">{Object.entries(additionalFields).filter(([,value]) => value.trim()).map(([key,value]) =>
@@ -98,10 +98,10 @@ export function NewRequestDialog({ close }: { close: () => void }) {
           <section className="ap-review-section"><h3>Workflow snapshot</h3>
             <div className="ap-review-route">{requestType.route} · {requestType.pattern} · Version {requestType.version}</div>
           </section>
-          <p className="ap-attachment-summary">{files.length} attachment(s) selected · file contents are not uploaded in this preview.</p>
+          <p className="ap-attachment-summary ui-supporting-text">{files.length} attachment(s) selected · file contents are not uploaded in this preview.</p>
           {files.length > 0 && <ul className="ap-review-files">{files.map((file, i) => <li key={file.name + i}>{file.name}</li>)}</ul>}
         </> : <>
-          <section className="ap-form-block"><div className="ap-form-heading"><h3>Request information</h3><p>Required fields are marked with an asterisk.</p></div>
+          <section className="ap-form-block"><div className="ap-form-heading"><h3>Request information</h3><p className="ui-supporting-text">Required fields are marked with an asterisk.</p></div>
             <div className="ap-form-grid">
               <Field label="Request type" required><Select label="Request type" value={typeName} options={approvalTypes.filter(item => item.active).map(item => item.name)} onChange={next => { setTypeName(next); setAdditionalFields({}); setError(''); }}/></Field>
               <Field label="Branch"><Select label="Branch" value={branch} options={branches} onChange={setBranch}/></Field>
@@ -127,9 +127,9 @@ export function NewRequestDialog({ close }: { close: () => void }) {
               <UploadCloud size={22}/><strong>Choose files to attach</strong><span>PDF, images, spreadsheets or documents · multiple files</span>
             </button>
             {files.length ? <div className="ap-attachments">{files.map((file, i) => <div key={file.name + i}><Paperclip size={14}/><span>{file.name}</span>
-              <button type="button" aria-label={'Remove ' + file.name} onClick={() => setFiles(p => p.filter((_,index) => index !== i))}><X size={14}/></button></div>)}</div> : <p className="ap-muted-note">No files selected</p>}
+              <button type="button" aria-label={'Remove ' + file.name} onClick={() => setFiles(p => p.filter((_,index) => index !== i))}><X size={14}/></button></div>)}</div> : <p className="ap-muted-note ui-supporting-text">No files selected</p>}
           </section>
-          <p className="ap-compact-hint">New workflow versions apply to new requests only. Submitted requests keep their original form and approval path.</p>
+          <p className="ap-compact-hint ui-supporting-text">New workflow versions apply to new requests only. Submitted requests keep their original form and approval path.</p>
           {error && <p className="ap-validation" role="alert">{error}</p>}
         </>}
       </div>
@@ -165,8 +165,8 @@ export function ReviewDecisionDialog({ request, initial = 'Approve', close }: { 
         <h3 className="ap-decision-heading">Decision</h3>
         {review ? <>
           <div className="ap-review-route">{decision}</div>
-          <section className="ap-review-section"><h3>Comment</h3><p>{comment.trim() || 'No comment'}</p></section>
-          <p className="ap-compact-hint">Preview only. No decision is saved, and no notifications or audit entries are created.</p>
+          <section className="ap-review-section"><h3>Comment</h3><p className="ui-supporting-text">{comment.trim() || 'No comment'}</p></section>
+          <p className="ap-compact-hint ui-supporting-text">Preview only. No decision is saved, and no notifications or audit entries are created.</p>
         </> : <>
           <div className="ap-decision-choices" role="group" aria-label="Approval decision">
             {(['Approve', 'Request changes', 'Reject'] as const).map(value => <button key={value} type="button" aria-pressed={decision === value}
@@ -175,7 +175,7 @@ export function ReviewDecisionDialog({ request, initial = 'Approve', close }: { 
           <label className="ap-form-field"><span>Comment {decision === 'Approve' ? '(optional)' : '(required)'}</span>
             <Textarea value={comment} onChange={e => { setComment(e.target.value); setError(''); }} rows={3} placeholder="Add context for the requester"/></label>
           {error && <p className="ap-validation" role="alert">{error}</p>}
-          <p className="ap-compact-hint">This is a demonstration of the approval interface; no decision can be submitted without backend authorization.</p>
+          <p className="ap-compact-hint ui-supporting-text">This is a demonstration of the approval interface; no decision can be submitted without backend authorization.</p>
         </>}
       </div>
       <footer className="ap-modal-foot">{review ? <Button onClick={() => setReview(false)}>Back to edit</Button> : <Button onClick={close}>Close</Button>}
@@ -219,10 +219,10 @@ export function RequestTypeDialog({ close, initial }: { close: () => void; initi
             <div><span>Approval pattern</span><strong>{pattern}</strong></div><div><span>Version</span><strong>{initial ? initial.version + 1 : 1} · proposed</strong></div>
             <div><span>Default deadline</span><strong>{deadline}</strong></div><div><span>Deadline behavior</span><strong>{behavior}</strong></div>
           </div>
-          <section className="ap-review-section"><h3>Description</h3><p>{description || 'Not specified'}</p></section>
-          <section className="ap-review-section"><h3>Configured form fields</h3><p>{fields || 'No additional fields'}</p></section>
+          <section className="ap-review-section"><h3>Description</h3><p className="ui-supporting-text">{description || 'Not specified'}</p></section>
+          <section className="ap-review-section"><h3>Configured form fields</h3><p className="ui-supporting-text">{fields || 'No additional fields'}</p></section>
           <section className="ap-review-section"><h3>Approval route</h3><div className="ap-review-route">{approvers} · {pattern}</div></section>
-          <p className="ap-compact-hint">New types start at version 1. Changing existing types would create a new version; historical request snapshots remain unchanged.</p>
+          <p className="ap-compact-hint ui-supporting-text">New types start at version 1. Changing existing types would create a new version; historical request snapshots remain unchanged.</p>
         </> : <>
           <div className="ap-form-grid">
             <Field label="Name" required><Input value={name} onChange={e => { setName(e.target.value); setError(''); }} placeholder="e.g. Equipment request"/></Field>
@@ -241,7 +241,7 @@ export function RequestTypeDialog({ close, initial }: { close: () => void; initi
             <Field label="Default deadline"><Select label="Default deadline" value={deadline} options={deadlines} onChange={setDeadline}/></Field>
             <Field label="Deadline behavior"><Select label="Deadline behavior" value={behavior} options={deadlineBehaviors} onChange={setBehavior}/></Field>
           </div>
-          <p className="ap-compact-hint">A new type starts at version 1. Existing request snapshots do not change. Types with history are deactivated, not deleted.</p>
+          <p className="ap-compact-hint ui-supporting-text">A new type starts at version 1. Existing request snapshots do not change. Types with history are deactivated, not deleted.</p>
           {error && <p className="ap-validation" role="alert">{error}</p>}
         </>}
       </div>

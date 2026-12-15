@@ -81,7 +81,7 @@ function Modal({title,subtitle,close,children,footer,drawer=false}:{title:string
   },[]);
   return <div className={'ad-overlay'+(drawer?'':' ad-centered')} onMouseDown={close}>
     <section className={'ad-dialog '+(drawer?'ad-detail-drawer':'ad-settings-dialog')} role="dialog" aria-modal="true" aria-labelledby="ad-live-dialog-title" onMouseDown={e=>e.stopPropagation()}>
-      <header className="ad-dialog-head"><div><h2 id="ad-live-dialog-title">{title}</h2><p>{subtitle}</p></div><button ref={closeButton} className="ad-dialog-close" type="button" aria-label="Close dialog" onClick={close}><X size={17}/></button></header>
+      <header className="ad-dialog-head"><div><h2 id="ad-live-dialog-title">{title}</h2><p className="ui-supporting-text">{subtitle}</p></div><button ref={closeButton} className="ad-dialog-close" type="button" aria-label="Close dialog" onClick={close}><X size={17}/></button></header>
       <div className="ad-dialog-body">{children}</div><footer className="ad-dialog-footer">{footer??<Button onClick={close}>Close</Button>}</footer>
     </section>
   </div>;
@@ -103,7 +103,7 @@ function Advanced({filters,options,category,apply,close}:{filters:Filters;option
       {field('Date range',<Select label="Date range" options={ranges} value={form.range} onChange={v=>change('range',v)}/>)}
       {field('Severity',<FilterSelect label="Severity" all="All severities" options={category==='diagnostics'?['Warning','Critical']:['Info','Warning']} value={form.severity} onChange={v=>change('severity',v)}/>)}
       {form.range==='Custom range'&&<>{field('From',<Input type="date" aria-label="From" value={form.startDate} onChange={e=>change('startDate',e.target.value)}/>)}{field('To',<Input type="date" aria-label="To" value={form.endDate} onChange={e=>change('endDate',e.target.value)}/>)}</>}
-    </div><p className="ad-info-banner">Historical branch and actor information may be incomplete. Branch filters match only recorded branch IDs; directory labels can change.</p>
+    </div><p className="ad-info-banner ui-supporting-text">Historical branch and actor information may be incomplete. Branch filters match only recorded branch IDs; directory labels can change.</p>
     {error&&<p className="ad-error" role="alert">{error}</p>}
   </Modal>;
 }
@@ -114,7 +114,7 @@ function Detail({row,category,close,canExport}:{row:Row;category:Category;close:
   const fields=r?isDiagnostic(r)?[['Event ID',r.id],['Timestamp',displayTime(r.timestamp)],['Service',r.service],['Operation',r.operation],['Error code',r.errorCode],['HTTP status',String(r.statusCode)],['Duration',r.durationMs+' ms'],['Request ID',r.requestId]]:
     [['Event ID',r.id],['Timestamp',displayTime(r.timestamp)],['Actor',r.actor],['Actor ID',text(r.actorId)],['Module',r.module],['Action',r.action],['Entity',r.entity],['Entity ID',text(r.entityId)],['Target user',text(r.target)],['Recorded branch',text(r.branch)],['Request ID','Not recorded'],['IP address','Not recorded']]:[];
   const changes=Array.from(new Set([...Object.keys(detail?.before??{}),...Object.keys(detail?.after??{})]));
-  const snapshot=(name:string,values:Snapshot|undefined)=><div className="ad-change-card"><div className={'ad-change-head '+(name==='Previous values'?'previous':'next')}>{name}</div>{changes.map(k=><div key={k}><p>{k}</p><strong>{text(values?.[k])}</strong></div>)}</div>;
+  const snapshot=(name:string,values:Snapshot|undefined)=><div className="ad-change-card"><div className={'ad-change-head '+(name==='Previous values'?'previous':'next')}>{name}</div>{changes.map(k=><div key={k}><p className="ui-supporting-text">{k}</p><strong>{text(values?.[k])}</strong></div>)}</div>;
   async function download(){setBusy(true);try{await exportAudit({category,id:row.id});toast.success('Event exported');}catch(e){toast.error(err(e));}finally{setBusy(false);}}
   return <Modal drawer title={isDiagnostic(row)?row.errorCode:readable(row.action)} subtitle="Recorded event details" close={close}
     footer={<><Button onClick={close}>Close</Button><span className="ad-footer-spacer"/>{canExport&&<Button variant="primary" icon={<ArrowDownToLine size={15}/>} onClick={download} disabled={busy||!detail}>Export event</Button>}</>}>
@@ -122,10 +122,10 @@ function Detail({row,category,close,canExport}:{row:Row;category:Category;close:
       <div className="ad-detail-tags"><Pill value={r.severity} severity/>{!isDiagnostic(r)&&<Pill value={r.result}/>}<span>Read-only event record</span></div>
       <div className="ad-summary-grid">{fields.map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
       {!isDiagnostic(r)?<><section className="ad-detail-section"><h3>Changed fields · Before / After</h3>
-        {changes.length?<div className="ad-change-grid">{snapshot('Previous values',detail?.before)}{snapshot('New values',detail?.after)}</div>:<p className="ad-muted-copy">No displayable before/after values were recorded for this event.</p>}</section>
+        {changes.length?<div className="ad-change-grid">{snapshot('Previous values',detail?.before)}{snapshot('New values',detail?.after)}</div>:<p className="ad-muted-copy ui-supporting-text">No displayable before/after values were recorded for this event.</p>}</section>
         {!!Object.keys(detail?.context??{}).length&&<section className="ad-detail-section"><h3>Recorded context</h3><div className="ad-summary-grid">{Object.entries(detail?.context??{}).map(([k,v])=><div key={k}><small>{k}</small><strong>{text(v)}</strong></div>)}</div></section>}
-        <section className="ad-detail-section"><h3>Security & integrity</h3><p className="ad-muted-copy">Raw payloads, credentials, private notes and financial amounts are excluded. Missing historical fields are not reconstructed from current assignments.</p></section></>:
-        <section className="ad-detail-section"><h3>Diagnostic summary</h3><p className="ad-muted-copy">{r.statusCode>=500?'An API request returned a server error.':'A completed API request exceeded the monitoring threshold of 2 seconds.'} This is an observed request, not a tracked incident or a recovery confirmation. No request payload or stack trace is stored here.</p></section>}
+        <section className="ad-detail-section"><h3>Security & integrity</h3><p className="ad-muted-copy ui-supporting-text">Raw payloads, credentials, private notes and financial amounts are excluded. Missing historical fields are not reconstructed from current assignments.</p></section></>:
+        <section className="ad-detail-section"><h3>Diagnostic summary</h3><p className="ad-muted-copy ui-supporting-text">{r.statusCode>=500?'An API request returned a server error.':'A completed API request exceeded the monitoring threshold of 2 seconds.'} This is an observed request, not a tracked incident or a recovery confirmation. No request payload or stack trace is stored here.</p></section>}
     </>}
   </Modal>;
 }
@@ -136,17 +136,17 @@ function HealthPanel({health}:{health:Health}){
     <div className="ad-health-card"><span>PostgreSQL</span><Pill value={health.database?'Success':'Failed'}/><small>{health.latencyMs===null?'Connection check failed':health.latencyMs+' ms · SELECT 1 round trip'}</small></div>
     <div className="ad-health-card"><span>API process uptime</span><strong><Uptime seconds={health.uptimeSeconds}/></strong><small>Since this process started</small></div>
     <div className="ad-health-card"><span>File storage</span><strong>Not independently monitored</strong><small>{health.storage}</small></div>
-  </div><div className="ad-section-heading"><div><h2>Operational monitoring</h2><p>Actual observations, not historical availability estimates.</p></div></div>
+  </div><div className="ad-section-heading"><div><h2>Operational monitoring</h2><p className="ui-supporting-text">Actual observations, not historical availability estimates.</p></div></div>
     <div className="ad-monitoring-list"><div className="ad-monitoring-row"><span className="ad-monitor-icon"><Box size={18}/></span><div><strong>Last check</strong><small>{displayTime(health.checkedAt)}</small></div></div>
     <div className="ad-monitoring-row"><span className="ad-monitor-icon"><Box size={18}/></span><div><strong>Request diagnostics</strong><small>HTTP 5xx and successful requests taking at least 2 seconds. Automatic notifications are not configured.</small></div></div></div>
     <div className="ad-table-footer">A database outage may prevent authentication and diagnostic persistence. No availability percentage is calculated.</div></>;
 }
 function bytes(v:number){return v>=1048576?(v/1048576).toFixed(2)+' MiB':(v/1024).toFixed(1)+' KiB';}
 function RetentionPanel({data}:{data:Retention}){
-  return <><div className="ad-section-heading"><div><h2>Retention & log governance</h2><p>Read-only counts and current database storage estimates.</p></div></div>
+  return <><div className="ad-section-heading"><div><h2>Retention & log governance</h2><p className="ui-supporting-text">Read-only counts and current database storage estimates.</p></div></div>
     <div className="ad-retention-grid">{data.records.map(r=><div className="ad-retention-card" key={r.category}><span>{labels[r.category]}</span><strong>{r.count.toLocaleString()}</strong><small>Oldest: {displayTime(r.oldest)}</small><small>Newest: {displayTime(r.newest)}</small></div>)}
       <div className="ad-retention-card"><span>Database storage</span><strong>{bytes(data.auditBytes+data.diagnosticBytes)}</strong><small>Audit: {bytes(data.auditBytes)} · Diagnostics: {bytes(data.diagnosticBytes)} (includes table indexes)</small></div></div>
-    <div className="ad-retention-note">Automatic deletion is disabled. No retention or archival policy has been configured. Existing audit records cannot be edited or deleted from this module.</div></>;
+    <div className="ad-retention-note ui-supporting-text">Automatic deletion is disabled. No retention or archival policy has been configured. Existing audit records cannot be edited or deleted from this module.</div></>;
 }
 export default function AuditPage({notificationTarget}:{notificationTarget?:NotificationTarget}={}) {
   const {user}=useAuth(),toast=useToast();

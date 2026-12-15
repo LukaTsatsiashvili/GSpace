@@ -24,7 +24,7 @@ function TemplateCard({template,onOpen}: {template:ReportTemplate;onOpen:(templa
   return <button className="rp-template" type="button" onClick={()=>onOpen(template)}
     aria-label={'Customize '+template.title+' report'}>
     <span className="rp-template-icon"><Icon size={18}/></span>
-    <strong>{template.title}</strong><span className="rp-template-description">{template.description}</span>
+    <strong>{template.title}</strong><span className="rp-template-description ui-supporting-text">{template.description}</span>
     <span className="rp-template-stat">{template.statistic}<ArrowLeftRight size={14}/></span>
   </button>;
 }
@@ -32,7 +32,7 @@ function KeyRow(event:KeyboardEvent<HTMLTableRowElement>,action:()=>void) {
   if(event.key==='Enter'||event.key===' '){event.preventDefault();action();}
 }
 function SectionTitle({title,description,action}: {title:string;description?:string;action?:ReactNode}) {
-  return <div className="rp-section-heading"><div><h2>{title}</h2>{description&&<p>{description}</p>}</div>{action}</div>;
+  return <div className="rp-section-heading"><div><h2>{title}</h2>{description&&<p className="ui-supporting-text">{description}</p>}</div>{action}</div>;
 }
 function ReportTableFooter({children}: {children:ReactNode}) {
   return <div className="rp-table-footer">{children}</div>;
@@ -120,7 +120,7 @@ export default function ReportsPage() {
         </div>
         <div className="rp-overview-charts">
           <section className="rp-chart-panel"><h2>Resource activity over time</h2>
-            <p>Assignments and movement events · sample period</p>
+            <p className="ui-supporting-text">Assignments and movement events · sample period</p>
             <div className="rp-activity-chart" role="img" aria-label="Sample resource activity: June 68, July 91, August 84, September 116, October 103, November 127">
               {activityMonths.map(entry=><div className="rp-month" key={entry.label}>
                 <strong>{entry.value}</strong><span className="rp-activity-column" style={{height:Math.round(entry.value/140*135)+'px'}}/>
@@ -128,7 +128,7 @@ export default function ReportsPage() {
               </div>)}
             </div>
           </section>
-          <section className="rp-chart-panel"><h2>Resources by lifecycle status</h2><p>Active operational snapshot · sample</p>
+          <section className="rp-chart-panel"><h2>Resources by lifecycle status</h2><p className="ui-supporting-text">Active operational snapshot · sample</p>
             <div className="rp-lifecycle-chart">{lifecycleBreakdown.map(item=><div key={item.label} className="rp-lifecycle-row">
               <strong>{item.label}</strong><div className="rp-progress"><span style={{width:item.value+'%'}}/></div><span>{item.value}%</span>
             </div>)}</div>
@@ -164,7 +164,7 @@ export default function ReportsPage() {
         <ReportTableFooter>Recipients must be authorized for the report scope and sensitive fields before delivery.</ReportTableFooter>
       </>}
     </Card>
-    <p className="rp-footnote"><Badge tone="blue">UI preview</Badge> All counts, charts, permissions and report records are illustrative. No report is saved, sent, scheduled or exported.</p>
+    <p className="rp-footnote ui-supporting-text"><Badge tone="blue">UI preview</Badge> All counts, charts, permissions and report records are illustrative. No report is saved, sent, scheduled or exported.</p>
     {filtersOpen&&<AdvancedReportFiltersDialog initial={scope} close={()=>setFiltersOpen(false)} apply={next=>{setScope(next);setFiltersOpen(false);}}/>}
     {builderOpen&&<CreateReportDialog key={(builderSaved?.id??builderTemplate?.id??'new')}
       template={builderTemplate} saved={builderSaved} close={()=>setBuilderOpen(false)}/>}

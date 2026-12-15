@@ -25,7 +25,7 @@ function useReportsEscape(action:()=>void) {
 }
 function DialogHeading({id,eyebrow,title,subtitle,close}: {id:string;eyebrow:string;title:string;subtitle:string;close:()=>void}) {
   return <header className="rp-dialog-head"><div><Badge tone="blue">{eyebrow}</Badge>
-    <h2 id={id}>{title}</h2><p>{subtitle}</p></div>
+    <h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
     <button type="button" className="rp-close" aria-label="Close dialog" onClick={close}><X size={17}/></button>
   </header>;
 }
@@ -41,7 +41,7 @@ function NoticeContent({title,message,close}: {title:string;message:string;close
   return <section role="alertdialog" aria-modal="true" aria-labelledby="rp-notice-title" className="rp-notice"
     onMouseDown={e=>e.stopPropagation()}>
     <span className="rp-notice-symbol"><Check size={23}/></span>
-    <h2 id="rp-notice-title">{title}</h2><p>{message}</p>
+    <h2 id="rp-notice-title">{title}</h2><p className="ui-supporting-text">{message}</p>
     <Button variant="primary" onClick={close}>Got it</Button>
   </section>;
 }
@@ -93,7 +93,7 @@ export function AdvancedReportFiltersDialog({initial,apply,close}: {
               value={customEnd} onChange={e=>{setCustomEnd(e.target.value);setError('');}}/></Field>
           </>}
         </div>
-        <p className="rp-info-banner">Branch options represent the user's permitted scope; employee or sensitive financial fields may require additional rights. This preview does not enforce production permissions.</p>
+        <p className="rp-info-banner ui-supporting-text">Branch options represent the user's permitted scope; employee or sensitive financial fields may require additional rights. This preview does not enforce production permissions.</p>
         {error&&<p className="rp-error" role="alert">{error}</p>}
       </div>
       <footer className="rp-dialog-footer"><Button onClick={()=>{setScope(initialScope);setCustomStart('');setCustomEnd('');setError('');}}>
@@ -164,7 +164,7 @@ export function CreateReportDialog({template,saved,close}: {
               <span>{field}</span>
             </label>)}</div>
           </section>
-          <p className="rp-info-banner">Fields outside the user's permissions will be omitted or masked. Saved views do not grant additional access to report data.</p>
+          <p className="rp-info-banner ui-supporting-text">Fields outside the user's permissions will be omitted or masked. Saved views do not grant additional access to report data.</p>
           {error&&<p className="rp-error" role="alert">{error}</p>}
         </>}
         {step==='review'&&<>
@@ -173,11 +173,11 @@ export function CreateReportDialog({template,saved,close}: {
             {label:'Branch',value:report.branch},{label:'Period',value:report.period},
             {label:'Layout',value:report.visualization}
           ]}/>
-          <p className="rp-info-banner">UI demonstration only. No report is saved, emailed, shared or exported.</p>
+          <p className="rp-info-banner ui-supporting-text">UI demonstration only. No report is saved, emailed, shared or exported.</p>
         </>}
       </div>
       <footer className="rp-dialog-footer">
-        {step==='edit'?<span className="rp-footer-note">Design preview · no database writes</span>
+        {step==='edit'?<span className="rp-footer-note ui-supporting-text">Design preview · no database writes</span>
           :<Button onClick={()=>setStep('edit')}>Back to edit</Button>}
         <span className="rp-footer-spacer"/>
         <Button variant="primary" onClick={()=>step==='edit'?review():setNotice(true)}>
@@ -250,7 +250,7 @@ export function ScheduleReportDialog({initial,close}: {initial:ScheduledReport|n
               placeholder="09:00" onChange={e=>{change('time',e.target.value);setError('');}}/></Field>
           </div>
           <section className="rp-rule-section"><h3>Access & delivery rules</h3>
-            <p className="rp-info-banner">Each recipient must have report visibility and branch scope permissions. Sending financial or personal data requires explicit sensitive-data permission. Every scheduled delivery is auditable.</p>
+            <p className="rp-info-banner ui-supporting-text">Each recipient must have report visibility and branch scope permissions. Sending financial or personal data requires explicit sensitive-data permission. Every scheduled delivery is auditable.</p>
           </section>
           {error&&<p className="rp-error" role="alert">{error}</p>}
         </>}
@@ -260,7 +260,7 @@ export function ScheduleReportDialog({initial,close}: {initial:ScheduledReport|n
             {label:'Frequency',value:schedule.frequency},{label:'Delivery',value:schedule.channel},
             {label:'Audience',value:schedule.audience},{label:'Time',value:schedule.time}
           ]}/>
-          <p className="rp-info-banner">Preview only: no email, in-app notification, recurring task or scheduler job will be created.</p>
+          <p className="rp-info-banner ui-supporting-text">Preview only: no email, in-app notification, recurring task or scheduler job will be created.</p>
         </>}
       </div>
       <footer className="rp-dialog-footer">

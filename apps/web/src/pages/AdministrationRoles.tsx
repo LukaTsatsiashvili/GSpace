@@ -40,7 +40,7 @@ function Dialog({ title, description, close, children, footer }: {
   return <div className="am-overlay am-center" onMouseDown={close}>
     <section className="am-modal am-form-modal am-role-modal" role="dialog" aria-modal="true"
       aria-label={title} onMouseDown={event => event.stopPropagation()}>
-      <header className="am-modal-header"><div><h2>{title}</h2><p>{description}</p></div>
+      <header className="am-modal-header"><div><h2>{title}</h2><p className="ui-supporting-text">{description}</p></div>
         <button type="button" className="am-close" aria-label="Close" onClick={close}><X size={16}/></button></header>
       <div className="am-modal-body">{children}</div>
       <footer className="am-modal-footer">{footer}</footer>
@@ -120,7 +120,7 @@ function Editor({ role, permissions, canManage, onClose, onSaved }: {
           <span><strong>{p.name}</strong><small>{p.description}{!readOnly && !allowed(p) ? ' — Restricted to standard administrators' : ''}</small></span>
         </label>
       )}</div>
-      {readOnly && <p className="am-info">This role is read-only for your account or protected by the system.</p>}
+      {readOnly && <p className="am-info ui-supporting-text">This role is read-only for your account or protected by the system.</p>}
     </>}
     {error && <p className="am-error" role="alert">{error}</p>}
   </Dialog>;
@@ -170,7 +170,7 @@ export default function AdministrationRoles() {
               <small>{role.code}</small>
             </div>
           </div>
-          <p>{role.description}</p>
+          <p className="ui-supporting-text">{role.description}</p>
           <div className="am-role-bottom"><span>{role.userCount} user{role.userCount===1?'':'s'} · {role.permissions.length} permissions</span>
             <Button onClick={()=>setEditor(role)}>{role.protected || !role.active || !canManage ? 'View role' : 'Edit role'}</Button></div>
         </div>)}

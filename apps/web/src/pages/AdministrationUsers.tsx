@@ -68,7 +68,7 @@ function Modal({ title, description, close, children, footer, drawer = false }: 
   return <div className={'am-overlay ' + (drawer ? '' : 'am-center')} onMouseDown={close}>
     <section className={'am-modal ' + (drawer ? 'am-drawer' : 'am-form-modal')} role="dialog" aria-modal="true"
       aria-label={title} onMouseDown={e => e.stopPropagation()}>
-      <header className="am-modal-header"><div><h2>{title}</h2><p>{description}</p></div>
+      <header className="am-modal-header"><div><h2>{title}</h2><p className="ui-supporting-text">{description}</p></div>
         <button type="button" className="am-close" aria-label="Close" onClick={close}><X size={16}/></button></header>
       <div className="am-modal-body">{children}</div>
       <footer className="am-modal-footer">{footer}</footer>
@@ -169,13 +169,13 @@ function Form({ user, lookups, close, saved }: {
         onChange={e => change('phone', e.target.value)}/></Field>
       <Field label="Access scope"><Input aria-label="Access scope" readOnly value={selectedRole?.key==='BRANCH_MANAGER'?'Official branch appointment':selectedRole?.key==='DEPARTMENT_LEAD'?'Official department appointment':'Assigned role + primary branch'}/></Field>
     </div>}
-    <p className="am-info">{user
+    <p className="am-info ui-supporting-text">{user
       ? 'Changes to role, branch, account status or email revoke active sessions. Every update is audited.'
       : 'Eligible new accounts receive a single-use link for manual delivery. Directory-only employees never receive a login link.'}</p>
-    {user && (form.branchId!==user.branch.id || (form.departmentId||null)!==(user.department?.id??null)) && <p className="am-info">Resolve incompatible resource custody, license allocations and operational responsibilities before moving this employee. Changing location never moves assets automatically.</p>}
-    {user && user.active && !form.active && <p className="am-info">Deactivation revokes access but preserves custody and other outstanding responsibilities. Authorized managers can reconcile them separately.</p>}
+    {user && (form.branchId!==user.branch.id || (form.departmentId||null)!==(user.department?.id??null)) && <p className="am-info ui-supporting-text">Resolve incompatible resource custody, license allocations and operational responsibilities before moving this employee. Changing location never moves assets automatically.</p>}
+    {user && user.active && !form.active && <p className="am-info ui-supporting-text">Deactivation revokes access but preserves custody and other outstanding responsibilities. Authorized managers can reconcile them separately.</p>}
     {error && <p className="am-error" role="alert">{error}</p>}
-    {passwordNote && <p className="am-info">Account passwords are set using the separate secure activation/reset flow.</p>}
+    {passwordNote && <p className="am-info ui-supporting-text">Account passwords are set using the separate secure activation/reset flow.</p>}
   </Modal>;
 }
 function ResetDialog({ user, close, saved }: {
@@ -208,7 +208,7 @@ function ResetDialog({ user, close, saved }: {
           placeholder="Explain why the password reset is required."/>
       </Field></div>
     </div>
-    <p className="am-info">{activation?'The new link replaces any previous link and expires in 60 minutes.':'The old password stops working immediately, all active sessions are revoked, and the new link expires in 15 minutes.'} Verify the recipient’s identity before sharing privately. This action is audited.</p>
+    <p className="am-info ui-supporting-text">{activation?'The new link replaces any previous link and expires in 60 minutes.':'The old password stops working immediately, all active sessions are revoked, and the new link expires in 15 minutes.'} Verify the recipient’s identity before sharing privately. This action is audited.</p>
     {error && <p className="am-error" role="alert">{error}</p>}
   </Modal>;
 }
@@ -231,10 +231,10 @@ function AccountDetails({ user, close, onEdit, onReset }: {
       ].map(([label, value]) => <div className="am-display-field" key={label}><small>{label}</small><strong>{value}</strong></div>)}
     </div>
     <section className="am-detail-section"><h3>Access policy</h3>
-      <p className="am-muted-copy">One role and primary branch per user. Permissions and branch scope are enforced by the backend.</p>
+      <p className="am-muted-copy ui-supporting-text">One role and primary branch per user. Permissions and branch scope are enforced by the backend.</p>
     </section>
     <section className="am-detail-section"><h3>Security</h3>
-      <p className="am-muted-copy">Inactive accounts cannot sign in. Resetting credentials invalidates existing sessions.</p>
+      <p className="am-muted-copy ui-supporting-text">Inactive accounts cannot sign in. Resetting credentials invalidates existing sessions.</p>
     </section>
   </Modal>;
 }
@@ -246,7 +246,7 @@ function InvitationDialog({ invitation, close }: { invitation: Link; close: () =
   return <Modal title={reset?'One-time password reset link':'One-time activation link'} description="Manual delivery · The secret is shown only once."
     close={close} footer={<><span className="am-spacer"/><Button variant="primary" onClick={close}>Done</Button></>}>
     <div className="am-invitation-content">
-      <p className="am-info am-invitation-guidance">Verify the recipient’s identity and share this link only through a trusted private channel. No email is sent. The recipient should open it in their own browser. The link expires in {reset?'15':'60'} minutes.</p>
+      <p className="am-info am-invitation-guidance ui-supporting-text">Verify the recipient’s identity and share this link only through a trusted private channel. No email is sent. The recipient should open it in their own browser. The link expires in {reset?'15':'60'} minutes.</p>
       <div className="am-display-field am-invitation-link"><small>Expires at</small><strong>{new Date(invitation.expiresAt).toLocaleString()}</strong></div>
       <div className="am-display-field am-invitation-link"><small>{reset?'Password reset link':'Activation link'}</small><strong>{fullUrl}</strong></div>
       <div className="am-invitation-actions"><Button onClick={()=>{
@@ -328,7 +328,7 @@ export default function AdministrationUsers({ openCreate, closeCreate, onSummary
           <td><div className="am-person"><Initials name={user.name}/><div><strong>{user.name}</strong><small>{user.email}</small></div></div></td>
           <td><strong>{user.role.name}</strong></td>
           <td><strong>{user.branch.name}</strong><small>{user.department?.name || '—'}</small></td>
-          <td><Status user={user}/>{user.active&&user.pendingActivation&&<div className="am-muted-copy">{user.accountState}</div>}</td>
+          <td><Status user={user}/>{user.active&&user.pendingActivation&&<div className="am-muted-copy ui-supporting-text">{user.accountState}</div>}</td>
           <td className="am-muted">{user.lastActive ? new Date(user.lastActive).toLocaleString() : 'Never'}</td>
           <td className="am-action"><ArrowLeftRight size={17}/></td>
         </tr>)}</tbody>

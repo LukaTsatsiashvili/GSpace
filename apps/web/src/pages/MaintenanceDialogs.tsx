@@ -24,7 +24,7 @@ function DialogHeader({ eyebrow, title, subtitle, close, id }: {
   eyebrow: string; title: string; subtitle: string; close: () => void; id: string;
 }) {
   return <header className="mt-dialog-head"><div>
-    <Badge tone="blue">{eyebrow}</Badge><h2 id={id}>{title}</h2><p>{subtitle}</p>
+    <Badge tone="blue">{eyebrow}</Badge><h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p>
   </div><button type="button" className="mt-dialog-close" aria-label="Close dialog" onClick={close}><X size={17}/></button></header>;
 }
 
@@ -42,7 +42,7 @@ function PreviewNoticeContent({ title, description, close }: {
 }) {
   return <section className="mt-notice" role="alertdialog" aria-modal="true" aria-labelledby="mt-notice-title" onMouseDown={event => event.stopPropagation()}>
     <span className="mt-notice-icon"><ClipboardCheck size={23}/></span>
-    <h2 id="mt-notice-title">{title}</h2><p>{description}</p><Button variant="primary" onClick={close}>Got it</Button>
+    <h2 id="mt-notice-title">{title}</h2><p className="ui-supporting-text">{description}</p><Button variant="primary" onClick={close}>Got it</Button>
   </section>;
 }
 export function MaintenanceNotice({ title, description, close }: {
@@ -114,10 +114,10 @@ export function ReportIncidentDialog({ close }: { close: () => void }) {
             { label: 'Priority', value: priority },
             { label: 'Reporter', value: 'Sandro Papiashvili' }
           ]}/>
-          <section className="mt-form-section"><h3>Description</h3><p className="mt-review-copy">{description}</p></section>
+          <section className="mt-form-section"><h3>Description</h3><p className="mt-review-copy ui-supporting-text">{description}</p></section>
           {files.length > 0 && <div className="mt-evidence-preview">{files.map((file, index) =>
             <span key={file.name + index}><FileText size={14}/>{file.name}</span>)}</div>}
-          <p className="mt-info-banner">{files.length} evidence file(s) selected. No production incident or file upload will occur.</p>
+          <p className="mt-info-banner ui-supporting-text">{files.length} evidence file(s) selected. No production incident or file upload will occur.</p>
         </> : <>
           <section className="mt-form-section mt-first-section"><h3>Resource & issue</h3>
             <div className="mt-form-grid">
@@ -134,15 +134,15 @@ export function ReportIncidentDialog({ close }: { close: () => void }) {
           <section className="mt-form-section"><h3>Supporting evidence</h3>
             <FilePicker files={files} addFiles={addFiles} removeFile={index => setFiles(prev => prev.filter((_,i) => i !== index))}
               caption="Choose photos, videos or documents"/>
-            <p className="mt-muted-note">Evidence is required for damaged assets; all selected files remain in the browser.</p>
+            <p className="mt-muted-note ui-supporting-text">Evidence is required for damaged assets; all selected files remain in the browser.</p>
           </section>
-          <p className="mt-info-banner">Reporting requires no approval. A repair may require manager approval; resource availability is restricted while maintenance is underway.</p>
+          <p className="mt-info-banner ui-supporting-text">Reporting requires no approval. A repair may require manager approval; resource availability is restricted while maintenance is underway.</p>
           {error && <p className="mt-validation" role="alert">{error}</p>}
         </>}
       </div>
       <footer className="mt-dialog-footer">
         {review ? <Button onClick={() => { setReview(false); body.current?.scrollTo(0, 0); }}>Back to edit</Button>
-          : <span className="mt-footer-hint">Step 1 of 2 · Incident preview</span>}
+          : <span className="mt-footer-hint ui-supporting-text">Step 1 of 2 · Incident preview</span>}
         <span className="mt-footer-spacer"/>
         <Button variant="primary" onClick={() => review ? setNotice(true) : toReview()}>
           {review ? 'Preview report' : 'Review incident'} {review ? <Check size={15}/> : <ArrowRight size={15}/>}</Button>
@@ -194,7 +194,7 @@ export function PreventiveScheduleDialog({ initial, close }: { initial: Preventi
         <Field title="Responsible team"><Select label="Responsible team" options={responsibleTeams}
           value={team} onChange={value => { if (!review) setTeam(value); }}/></Field>
       </div>
-      <p className="mt-info-banner">Upcoming maintenance can generate reminders. A completed service becomes part of the resource's full maintenance history.</p>
+      <p className="mt-info-banner ui-supporting-text">Upcoming maintenance can generate reminders. A completed service becomes part of the resource's full maintenance history.</p>
       {error && <p className="mt-validation" role="alert">{error}</p>}
     </div>
     <footer className="mt-dialog-footer">
@@ -242,7 +242,7 @@ export function IncidentDetailsDrawer({ incident, close }: { incident: Incident;
             {label:'Reported on',value:incident.reported},{label:'Location',value:incident.branch},
             {label:'Service owner',value:incident.assignedTo},{label:'Asset condition',value:incident.condition}
           ]}/>
-          <section className="mt-form-section"><h3>Reported issue</h3><p className="mt-review-copy mt-description">{incident.description}</p></section>
+          <section className="mt-form-section"><h3>Reported issue</h3><p className="mt-review-copy mt-description ui-supporting-text">{incident.description}</p></section>
           <section className="mt-form-section"><h3>Service workflow</h3><div className="mt-steps">
             <div className="mt-step completed"><span className="mt-step-dot"><Check size={15}/></span><div><strong>Incident reported</strong>
               <small>Submission immediately creates a record and logs the reporter.</small></div></div>
@@ -258,11 +258,11 @@ export function IncidentDetailsDrawer({ incident, close }: { incident: Incident;
           ]}/></section>
           <section className="mt-form-section"><h3>Evidence & documents</h3>{incident.evidence.length ?
             <div className="mt-evidence-preview">{incident.evidence.map(name => <span key={name}><FileText size={14}/>{name} · sample</span>)}</div>
-            : <p className="mt-muted-note">No evidence attached to this sample record.</p>}</section>
+            : <p className="mt-muted-note ui-supporting-text">No evidence attached to this sample record.</p>}</section>
           <section className="mt-form-section"><h3>Audit timeline</h3>
-            <p className="mt-info-banner">{incident.reporter} reported {incident.issue.toLowerCase()} on {incident.reported}. Further actions will be logged with their actor and timestamp.</p>
+            <p className="mt-info-banner ui-supporting-text">{incident.reporter} reported {incident.issue.toLowerCase()} on {incident.reported}. Further actions will be logged with their actor and timestamp.</p>
           </section>
-          <p className="mt-info-banner">Assets in maintenance cannot be assigned to another employee.</p>
+          <p className="mt-info-banner ui-supporting-text">Assets in maintenance cannot be assigned to another employee.</p>
         </div>
         <footer className="mt-dialog-footer"><Button onClick={close}>Close</Button>
           <span className="mt-footer-spacer"/><Button onClick={() => setView('assignment')}>Assign service</Button>
@@ -315,7 +315,7 @@ function ServiceAssignmentForm({ incident, back, preview }: {
         <Field title="Approval requirement"><Select label="Approval requirement" value={approval}
           options={['Manager approval required','No manager approval','Follow configured policy']} onChange={setApproval}/></Field>
       </div>
-      <p className="mt-info-banner">Service assignment and any required approval are logged separately. Reporting itself never waits for approval.</p>
+      <p className="mt-info-banner ui-supporting-text">Service assignment and any required approval are logged separately. Reporting itself never waits for approval.</p>
       {error && <p className="mt-validation" role="alert">{error}</p>}
     </div>
     <footer className="mt-dialog-footer"><Button onClick={back}>Back</Button><span className="mt-footer-spacer"/>
@@ -362,9 +362,9 @@ function ResolutionForm({ incident, back, preview }: {
       <section className="mt-form-section"><h3>Supporting document</h3>
         <FilePicker files={files} addFiles={addFiles} removeFile={index => setFiles(prev => prev.filter((_,i) => i !== index))}
           caption="Choose service report or invoice"/>
-        <p className="mt-muted-note">Optional for this preview</p>
+        <p className="mt-muted-note ui-supporting-text">Optional for this preview</p>
       </section>
-      <p className="mt-info-banner">Closure must be authorized and creates an audit trail. An unrepairable or lost resource may require a separate disposal review.</p>
+      <p className="mt-info-banner ui-supporting-text">Closure must be authorized and creates an audit trail. An unrepairable or lost resource may require a separate disposal review.</p>
       {error && <p className="mt-validation" role="alert">{error}</p>}
     </div>
     <footer className="mt-dialog-footer"><Button onClick={back}>Back</Button><span className="mt-footer-spacer"/>

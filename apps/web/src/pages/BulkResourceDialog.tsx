@@ -77,7 +77,7 @@ function BulkResourceForm({ close, categories, branches, saved,defaults }: {
         <div>
           <span className="nw-preview-label">BULK REGISTRATION · POSTGRESQL</span>
           <h2 id="bw-title">Create multiple resources</h2>
-          <p>Register identical resources with a separate Asset ID for each item.</p>
+          <p className="ui-supporting-text">Register identical resources with a separate Asset ID for each item.</p>
         </div>
         <button className="rs-close" type="button" aria-label="Close bulk create"
           disabled={pending} onClick={close}><X size={18}/></button>
@@ -86,7 +86,7 @@ function BulkResourceForm({ close, categories, branches, saved,defaults }: {
         <div className="bw-intro">
           <span className="bw-intro-icon"><Boxes size={19}/></span>
           <div><h3>Multiple identical items</h3>
-            <p>Choose shared details and quantity. Each item becomes a separate resource.</p>
+            <p className="ui-supporting-text">Choose shared details and quantity. Each item becomes a separate resource.</p>
           </div>
         </div>
         <div className="nw-fields bw-fields">
@@ -111,14 +111,14 @@ function BulkResourceForm({ close, categories, branches, saved,defaults }: {
             <Select label="Resource condition" value={condition} options={conditions}
               onChange={value => { setCondition(value as ResourceCondition); setError(''); }}/></label>
         </div>
-        <p className="bw-hint">Serial numbers and other individual details can be added later using Edit resource.</p>
+        <p className="bw-hint ui-supporting-text">Serial numbers and other individual details can be added later using Edit resource.</p>
         {requiredFields.length > 0 && <div className="bw-required-note" role="note">
           <strong>{category?.name}: {requiredFields.length} required custom field{requiredFields.length === 1 ? '' : 's'}</strong>
-          <p>{requiredFields.map(field => field.label).join(', ')}</p>
-          <p>Registration is allowed now. Fill these fields for each resource through <strong>Edit resource</strong> later.</p>
+          <p className="ui-supporting-text">{requiredFields.map(field => field.label).join(', ')}</p>
+          <p className="ui-supporting-text">Registration is allowed now. Fill these fields for each resource through <strong>Edit resource</strong> later.</p>
         </div>}
         <div className="nw-notice bw-notice"><span><ShieldCheck size={18}/></span>
-          <p><strong>Safe bulk registration.</strong> Every asset receives its own Asset ID.
+          <p className="ui-supporting-text"><strong>Safe bulk registration.</strong> Every asset receives its own Asset ID.
             The batch saves together and all creations are audited.</p>
         </div>
         {error && <p className="nw-error" role="alert">{error}</p>}
@@ -133,7 +133,7 @@ function BulkResourceForm({ close, categories, branches, saved,defaults }: {
         <div role="alertdialog" aria-modal="true" aria-label="Confirm bulk registration"
           onMouseDown={event => event.stopPropagation()}>
           <ShieldCheck size={30}/><h3>Confirm batch registration</h3>
-          <p>{quantity} × {name.trim()} · {category?.name} · {branch?.name} · {condition}.
+          <p className="ui-supporting-text">{quantity} × {name.trim()} · {category?.name} · {branch?.name} · {condition}.
             Each resource will receive a unique Asset ID.</p>
           {requiredFields.length > 0 && <p className="bw-confirm-required">
             Required Custom Fields will remain unfilled until you edit the created assets.

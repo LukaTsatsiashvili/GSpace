@@ -35,7 +35,7 @@ function AssetChart({data}:{data:Point[]}) {
       {points.length>0&&<><path d={line+' L 880 200 L 20 200 Z'} fill="url(#ovFill)"/><path d={line} className="ov-chart-line"/>{points.map((p,i)=><circle key={data[i].month} cx={p.x} cy={p.y} r="4" className="ov-chart-point"><title>{monthLabel(data[i].month)}: {data[i].value}</title></circle>)}</>}
     </svg>
     <div className="ov-month-labels">{data.map(item=><span key={item.month}>{monthLabel(item.month)}</span>)}</div>
-    <p className="ov-sample-note">Monthly registrations still in the register, including retired assets. Deleted entries are excluded. Current month is partial; dates use UTC.</p>
+    <p className="ov-sample-note ui-supporting-text">Monthly registrations still in the register, including retired assets. Deleted entries are excluded. Current month is partial; dates use UTC.</p>
   </div>;
 }
 
@@ -104,7 +104,7 @@ export default function OverviewPage({navigate,firstName}:{navigate:(id:string)=
       <div className="ov-table-scroll"><table className="ov-table"><thead><tr><th>ASSET</th><th>CATEGORY</th><th>LOCATION</th><th>ASSIGNED TO</th><th>STATUS</th></tr></thead><tbody>{data?.assets?.map(asset=><tr key={asset.id}><td><div className="ov-asset-name"><span className="ov-asset-icon"><Box size={18}/></span><div><strong>{asset.name}</strong><small>{asset.assetCode}</small></div></div></td><td>{asset.category}</td><td>{asset.branch}{asset.department?' / '+asset.department:''}</td><td>{asset.assigned??'—'}</td><td><span className={'ov-status '+asset.status.toLowerCase()}>{statusLabels[asset.status]}</span></td></tr>)}</tbody></table></div>
       {data&&(!data.assets||!data.assets.length)&&<p className="ov-table-empty">{data.assets?'No matching assets.':'Resource access is required.'}</p>}
     </Card>
-    {data&&<p className="ov-sample-note">Updated {dateTime(data.asOf)} · Pending Actions counts open assignment items, approval requests, transfers and incidents from permitted modules.</p>}
+    {data&&<p className="ov-sample-note ui-supporting-text">Updated {dateTime(data.asOf)} · Pending Actions counts open assignment items, approval requests, transfers and incidents from permitted modules.</p>}
     {catalog&&canCreate&&<NewResourceDialog branches={catalog.branches} categories={catalog.categories} departments={catalog.departments??[]} close={()=>setCatalog(null)} saved={code=>{setCatalog(null);toast.success(code+' registered.');setRevision(n=>n+1);}}/>}
   </div>;
 }

@@ -55,7 +55,7 @@ export default function ResourceCategoriesDialog({ close, categories, saved }: {
       onMouseDown={e => e.stopPropagation()}>
       <header className="rc-header">
         <div><h2 id="rc-title">Resource categories</h2>
-          <p>Configure available categories and their custom fields.</p></div>
+          <p className="ui-supporting-text">Configure available categories and their custom fields.</p></div>
         <button type="button" className="rs-close" aria-label="Close categories" onClick={close}><X size={18}/></button>
       </header>
       <div className="rc-content">
@@ -71,7 +71,7 @@ export default function ResourceCategoriesDialog({ close, categories, saved }: {
             placeholder="e.g. Furniture" onChange={e => { setName(e.target.value); setError(''); }}/>
         </div>
         <div className="rc-fields-heading"><div><h3>Custom field definitions</h3>
-          <p>Additional information requested when registering a resource of this category.</p></div>
+          <p className="ui-supporting-text">Additional information requested when registering a resource of this category.</p></div>
           <Button disabled={fields.length >= 20} icon={<Plus size={15}/>}
             onClick={() => setFields(old => [...old, blank()])}>Add field</Button>
         </div>
@@ -87,8 +87,8 @@ export default function ResourceCategoriesDialog({ close, categories, saved }: {
           <Button aria-label={'Remove ' + (def.label || def.key || 'field')} icon={<Trash2 size={15}/>}
             disabled={pending} onClick={() => setFields(old => old.filter((_, i) => i !== index))}/>
         </div>)}
-        {!fields.length && <p className="rc-empty">No custom fields. You can add fields as needed.</p>}
-        <p className="rc-note">Field keys are stored with each resource. Changing existing keys can require updating existing assets.</p>
+        {!fields.length && <p className="rc-empty ui-supporting-text">No custom fields. You can add fields as needed.</p>}
+        <p className="rc-note ui-supporting-text">Field keys are stored with each resource. Changing existing keys can require updating existing assets.</p>
         {error && <p className="nw-error" role="alert">{error}</p>}
       </div>
       <footer className="rc-footer"><Button disabled={pending} onClick={close}>Close</Button>

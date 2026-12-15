@@ -24,7 +24,7 @@ function useDismiss(close:()=>void) {
 }
 function Header({eyebrow,title,subtitle,close,id}:{eyebrow:string;title:string;subtitle:string;close:()=>void;id:string}) {
   return <header className="am-modal-header"><div><Badge tone="blue">{eyebrow}</Badge>
-    <h2 id={id}>{title}</h2><p>{subtitle}</p></div>
+    <h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
     <button type="button" aria-label="Close modal" className="am-close" onClick={close}><X size={16}/></button>
   </header>;
 }
@@ -37,12 +37,12 @@ function DisplayField({label,value}:{label:string;value:string}) {
 function Summary({data}:{data:{label:string;value:string}[]}) {
   return <div className="am-summary">{data.map(item=><DisplayField key={item.label} label={item.label} value={item.value}/>)}</div>;
 }
-function Note({children}:{children:ReactNode}) {return <p className="am-info">{children}</p>;}
+function Note({children}:{children:ReactNode}) {return <p className="am-info ui-supporting-text">{children}</p>;}
 function NoticeBody({title,description,done}:{title:string;description:string;done:()=>void}) {
   return <div className="am-notice" role="alertdialog" aria-modal="true" aria-labelledby="am-notice-title"
     onMouseDown={e=>e.stopPropagation()}>
     <span className="am-notice-symbol"><Check size={22}/></span>
-    <h2 id="am-notice-title">{title}</h2><p>{description}</p><Button variant="primary" onClick={done}>Got it</Button>
+    <h2 id="am-notice-title">{title}</h2><p className="ui-supporting-text">{description}</p><Button variant="primary" onClick={done}>Got it</Button>
   </div>;
 }
 export function AdminNotice({title,description,close}:{title:string;description:string;close:()=>void}) {
@@ -70,7 +70,7 @@ export function UserDetailsDrawer({user,close,onEdit,onReset}:{user:UserRecord;c
           <Note>One role and one primary branch per employee. Permissions are determined by both role and resource scope. Only central administration can change assigned roles.</Note>
         </section>
         <section className="am-detail-section"><h3>Account security</h3>
-          <p className="am-muted-copy">Account deactivation revokes access while retaining related audit and resource history. The last active System Administrator account cannot be deactivated.</p>
+          <p className="am-muted-copy ui-supporting-text">Account deactivation revokes access while retaining related audit and resource history. The last active System Administrator account cannot be deactivated.</p>
         </section>
       </div>
       <footer className="am-modal-footer"><Button onClick={close}>Close</Button><span className="am-spacer"/>
@@ -139,7 +139,7 @@ export function UserEditorDialog({user,close}:{user?:UserRecord|null;close:()=>v
         </>}
       </div>
       <footer className="am-modal-footer">
-        {review?<Button onClick={()=>setReview(false)}>Back to edit</Button>:<span className="am-footer-hint">Administrative action · audited in production</span>}
+        {review?<Button onClick={()=>setReview(false)}>Back to edit</Button>:<span className="am-footer-hint ui-supporting-text">Administrative action · audited in production</span>}
         <span className="am-spacer"/>
         <Button variant="primary" onClick={()=>review?setNotice(true):validate()}>
           {review?'Confirm preview':edit?'Review changes':'Review new user'} <ArrowRight size={15}/>
@@ -239,8 +239,8 @@ export function RoleEditorDialog({role,close}:{role?:RoleRecord|null;close:()=>v
         </>}
       </div>
       <footer className="am-modal-footer">
-        {readonly?<><span className="am-footer-hint">Protected, view-only role</span><span className="am-spacer"/><Button variant="primary" onClick={close}>Close</Button></>:
-          <>{review?<Button onClick={()=>setReview(false)}>Back to edit</Button>:<span className="am-footer-hint">Permission changes preview only</span>}
+        {readonly?<><span className="am-footer-hint ui-supporting-text">Protected, view-only role</span><span className="am-spacer"/><Button variant="primary" onClick={close}>Close</Button></>:
+          <>{review?<Button onClick={()=>setReview(false)}>Back to edit</Button>:<span className="am-footer-hint ui-supporting-text">Permission changes preview only</span>}
             <span className="am-spacer"/><Button variant="primary" onClick={()=>review?setNotice(true):validate()}>
               {review?'Confirm preview':'Review permissions'} <ArrowRight size={15}/>
             </Button></>}

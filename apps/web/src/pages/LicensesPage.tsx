@@ -99,7 +99,7 @@ export default function LicensesPage({notificationTarget}:{notificationTarget?:N
       </>}
 
       {tab === 'Renewals' && <section className="lic-tab-panel">
-        <div className="lic-panel-heading"><div><h2>Renewal calendar</h2><p>Review upcoming and expired licenses by renewal date.</p></div>
+        <div className="lic-panel-heading"><div><h2>Renewal calendar</h2><p className="ui-supporting-text">Review upcoming and expired licenses by renewal date.</p></div>
           </div>
         <div className="lic-renewal-list">{upcoming.map(license => {
           return <button className="lic-renewal-row" type="button" key={license.id} onClick={() => open(license)}>
@@ -111,7 +111,7 @@ export default function LicensesPage({notificationTarget}:{notificationTarget?:N
       </section>}
 
       {tab === 'Seat allocations' && <section>
-        <div className="lic-panel-heading"><div><h2>Seat availability & assignments</h2><p>Individual users or devices are assigned without recipient confirmation.</p></div></div>
+        <div className="lic-panel-heading"><div><h2>Seat availability & assignments</h2><p className="ui-supporting-text">Individual users or devices are assigned without recipient confirmation.</p></div></div>
         <div className="lic-table-scroll"><table className="lic-table lic-allocation-table">
           <thead><tr><th>LICENSE</th><th>ALLOCATED</th><th>UNALLOCATED</th><th>ASSIGNMENT TYPE</th><th>OWNER</th><th aria-label="Actions"/></tr></thead>
           <tbody>{licenses.map(item => <tr key={item.id} tabIndex={0} role="button" onClick={() => open(item, 'seats')} onKeyDown={e => {if(e.key==='Enter'||e.key===' '){e.preventDefault();open(item,'seats');}}}>
@@ -123,7 +123,7 @@ export default function LicensesPage({notificationTarget}:{notificationTarget?:N
       </section>}
 
       {tab === 'Expenses' && <section>
-        <div className="lic-panel-heading"><div><h2>License costs & recurring commitments</h2><p>Original currencies. These amounts are contracted costs, not verified payment transactions.</p></div></div>
+        <div className="lic-panel-heading"><div><h2>License costs & recurring commitments</h2><p className="ui-supporting-text">Original currencies. These amounts are contracted costs, not verified payment transactions.</p></div></div>
         <div className="lic-table-scroll"><table className="lic-table lic-expense-table"><thead><tr><th>LICENSE</th><th>BILLING PERIOD</th><th>COST PER CYCLE</th><th>RENEWAL</th><th>STATUS</th></tr></thead><tbody>{licenses.map(item=><tr key={item.id}><td><LicenseIdentity license={item}/></td><td>{item.billing}</td><td>{currencyText(item.amount,item.currency)}</td><td>{item.renewal||'—'}</td><td><Status status={item.status}/></td></tr>)}</tbody></table></div>
         {!licenses.length&&<div className="lic-empty">No license costs recorded.</div>}
         <div className="lic-table-footer">Annual run rate: {forecast(valid)} · Custom and one-time cycles excluded</div>

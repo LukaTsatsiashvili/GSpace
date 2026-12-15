@@ -38,7 +38,7 @@ function Modal({ title, description, children, close, footer, wide = false }: {
   return <div className="ap-overlay ap-modal-center" onMouseDown={close}>
     <section className={'ap-modal ap-live-modal' + (wide ? ' ap-live-wide' : '')} role="dialog" aria-modal="true"
       aria-label={title} onMouseDown={e => e.stopPropagation()}>
-      <div className="ap-modal-head"><div><Badge tone="blue">WORKFLOW</Badge><h2>{title}</h2><p>{description}</p></div>
+      <div className="ap-modal-head"><div><Badge tone="blue">WORKFLOW</Badge><h2>{title}</h2><p className="ui-supporting-text">{description}</p></div>
         <button className="ap-close" onClick={close} aria-label="Close dialog"><X size={18}/></button></div>
       <div className="ap-modal-content ap-live-content">{children}</div>
       <div className="ap-modal-foot">{footer}</div>
@@ -141,7 +141,7 @@ function RequestForm({ types, lookups, close, saved, previous }: {
       <div className="ap-full"><FieldRow label="Business justification *"><Textarea rows={3} value={reason} onChange={e => setReason(e.target.value)}/></FieldRow></div>
     </div>
     {type && <><div className="ap-live-section"><h3>Configured form fields · v{previous?.version ?? type.version}</h3>
-      {type.fields.length === 0 && <p>No additional fields in this request type.</p>}
+      {type.fields.length === 0 && <p className="ui-supporting-text">No additional fields in this request type.</p>}
       <div className="ap-form-grid">{(previous?.fields ?? type.fields).map(f => <div key={f.key} className={['multi_select','image'].includes(f.type) ? 'ap-full' : ''}>
         <FieldRow label={f.label + (f.required ? ' *' : '')}>
           {f.type === 'image' ? <ImageField field={f} images={images.filter(i=>i.fieldKey===f.key)} all={images} reading={reading} setReading={setReading} disabled={busy} change={items=>setImages(old=>[...old.filter(i=>i.fieldKey!==f.key),...items])}/> : f.type === 'select' ? <Select label={f.label}
@@ -157,7 +157,7 @@ function RequestForm({ types, lookups, close, saved, previous }: {
             value={values[f.key] as string ?? ''} onChange={e => setValues(old => ({ ...old, [f.key]: e.target.value }))}/>}
         </FieldRow>
       </div>)}</div>
-    </div><p className="ap-compact-hint">Approval levels: {type.steps.length}. Each level is either any-one approval or all-reviewers approval. Saving a type revision will not alter submitted requests.</p></>}
+    </div><p className="ap-compact-hint ui-supporting-text">Approval levels: {type.steps.length}. Each level is either any-one approval or all-reviewers approval. Saving a type revision will not alter submitted requests.</p></>}
   </Modal>;
 }
 function TypeForm({ initial, lookups, close, saved }: {
@@ -216,7 +216,7 @@ function TypeForm({ initial, lookups, close, saved }: {
       <div className="ap-full"><FieldRow label="Description"><Textarea rows={2} value={data.description} maxLength={1000}
         onChange={e => setData(old => ({ ...old, description: e.target.value }))}/></FieldRow></div>
       <div className="ap-full"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED'}))}/></FieldRow>
-      <p className="ap-live-notice">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p></div>
+      <p className="ap-live-notice ui-supporting-text">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p></div>
       <FieldRow label="Deadline (calendar days)"><NumberInput min={1} max={90} step={1} value={data.deadlineDays}
         onChange={e => setData(old => ({ ...old, deadlineDays: Number(e.target.value) }))}/></FieldRow>
       <label className="ap-live-option ap-live-toggle"><Checkbox checked={data.beneficiaryRequired}
@@ -228,7 +228,7 @@ function TypeForm({ initial, lookups, close, saved }: {
       <Button disabled={data.fields.length >= 20} onClick={() => setData(old => ({ ...old, fields: [...old.fields, {
         key: 'field_' + (Array.from({length:21},(_,i)=>i+1).find(i=>!old.fields.some(f=>f.key==='field_'+i))??Date.now()), label: 'New field', type: 'text', required: false
       }] }))}>Add field</Button></div>
-      {data.fields.length === 0 && <p>Requests will include title, branch and justification by default.</p>}
+      {data.fields.length === 0 && <p className="ui-supporting-text">Requests will include title, branch and justification by default.</p>}
       {data.fields.map((f, index) => <div className="ap-live-config-row" key={index}>
         <div className="ap-live-config-fields">
           <FieldRow label="Key"><Input value={f.key} maxLength={40} onChange={e =>
@@ -248,7 +248,7 @@ function TypeForm({ initial, lookups, close, saved }: {
       <Button disabled={data.steps.length >= 10} onClick={() => setData(old => ({ ...old,
         steps: [...old.steps, { mode: 'ANY', targets: choices.length ?
           [{ kind: choices[0].key.split(':')[0] as 'USER' | 'ROLE', id: choices[0].key.split(':')[1] }] : [] }] }))}>Add level</Button></div>
-      <p>Levels run in sequence. Inside each level, select whether any one or all reviewers must approve.</p>
+      <p className="ui-supporting-text">Levels run in sequence. Inside each level, select whether any one or all reviewers must approve.</p>
       {data.steps.map((s, index) => <div className="ap-live-config-row" key={index}>
         <div className="ap-live-section-heading"><strong>Level {index + 1}</strong>
           <Button disabled={data.steps.length === 1} onClick={() =>
@@ -268,7 +268,7 @@ function TypeForm({ initial, lookups, close, saved }: {
         }}>Add reviewer or role</Button>
       </div>)}
     </div>
-    <p className="ap-compact-hint">Reviewer roles resolve to actual active users in the request's branch when the request is submitted. Requesters cannot approve their own requests. Historical requests keep their original route and form version.</p>
+    <p className="ap-compact-hint ui-supporting-text">Reviewer roles resolve to actual active users in the request's branch when the request is submitted. Requesters cannot approve their own requests. Historical requests keep their original route and form version.</p>
   </Modal>;
 }
 function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalRequestRecord; lookups: ApprovalLookups; close: () => void; refresh: () => Promise<void> }) {
@@ -307,7 +307,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
       <div><span>Due</span><strong>{showDate(item.dueAt)}</strong></div>
       <div><span>Workflow</span><strong>Step {Math.min(item.currentStep + 1, item.totalSteps)} of {item.totalSteps}</strong></div>
     </div>
-    <div className="ap-live-section"><h3>Business justification</h3><p>{item.reason}</p>
+    <div className="ap-live-section"><h3>Business justification</h3><p className="ui-supporting-text">{item.reason}</p>
       {item.fields.length > 0 && <div className="ap-live-summary">{item.fields.map(f => <div key={f.key}><span>{f.label}</span>
         {f.type==='image'?<div className="ap-image-grid">{(item.images??[]).filter(i=>i.fieldKey===f.key).map(i=><div className="ap-image-tile" key={i.id}><a href={approvalImageUrl(item.id,i.id)} target="_blank" rel="noopener noreferrer"><img src={approvalImageUrl(item.id,i.id)} alt={i.filename} loading="lazy"/></a><span>{i.filename}</span><a href={approvalImageUrl(item.id,i.id)+'?download=1'}>Download</a></div>)}{!(item.images??[]).some(i=>i.fieldKey===f.key)&&'—'}</div>:<strong>{Array.isArray(item.values[f.key]) ? (item.values[f.key] as string[]).join(', ') : item.values[f.key] || '—'}</strong>}</div>)}</div>}</div>
     <div className="ap-live-section"><h3>Approval levels and decisions</h3>{item.steps.map((s,index) =>
@@ -315,7 +315,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
         {item.reviews.filter(r => r.step === index).map(r =>
           <div key={r.id} className="ap-live-review"><span>{r.reviewer}</span>
             <span>{nice(r.status)}{r.comment && ' · ' + r.comment}</span></div>)}</div>)}</div>
-    {confirmCancel && <p className="ap-live-notice">Confirm cancellation to close this request permanently. The audit history will be retained.</p>}
+    {confirmCancel && <p className="ap-live-notice ui-supporting-text">Confirm cancellation to close this request permanently. The audit history will be retained.</p>}
     {item.canReview && <div className="ap-live-section"><h3>My decision</h3>
       <FieldRow label="Decision"><Select label="Approval decision" value={nice(decision)}
         options={['Approved','Rejected','Changes requested']}
@@ -326,7 +326,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
         {busy ? 'Saving...' : 'Record decision'}</Button></div>}
     <div className="ap-live-section"><h3>Immutable event history</h3>{item.events.map(e =>
       <div key={e.id} className="ap-live-event"><strong>{nice(e.action)}</strong><span>{e.actor} · {new Date(e.at).toLocaleString()}</span>
-        {e.comment && <p>{e.comment}</p>}</div>)}</div>
+        {e.comment && <p className="ui-supporting-text">{e.comment}</p>}</div>)}</div>
   </Modal>
   {resubmitOpen && <RequestForm previous={item} types={[{ id:item.typeId, code:item.typeCode, name:item.type,
       description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,fulfillmentType:item.fulfillmentType,
@@ -391,8 +391,8 @@ export default function ApprovalsLive({notificationTarget}:{notificationTarget?:
         icon={<ArrowDownToLine size={16}/>} onClick={() => void exportCsv()}>{exporting ? 'Exporting...' : 'Export CSV'}</Button>}
         {user.role.permissions.includes('approvals.request') && <Button variant="primary" icon={<Plus size={17}/>}
           disabled={!types.some(t => t.active)} onClick={() => setCreate(true)}>New request</Button>}</>}/>
-    {!loading&&!error&&lookups&&user.role.permissions.includes('approvals.request')&&!types.some(t=>t.active)&&<div className="ap-no-types" role="status"><Info size={18}/><div><strong>No active request types available</strong><p>{lookups.canConfigure?'Create or activate a request type before submitting a new request.':'Contact your administrator to configure a request type before submitting a new request.'}</p></div></div>}
-    {error && <Card className="ap-live-error"><p>{error}</p><Button onClick={() => void reload()}>Retry</Button></Card>}
+    {!loading&&!error&&lookups&&user.role.permissions.includes('approvals.request')&&!types.some(t=>t.active)&&<div className="ap-no-types" role="status"><Info size={18}/><div><strong>No active request types available</strong><p className="ui-supporting-text">{lookups.canConfigure?'Create or activate a request type before submitting a new request.':'Contact your administrator to configure a request type before submitting a new request.'}</p></div></div>}
+    {error && <Card className="ap-live-error"><p className="ui-supporting-text">{error}</p><Button onClick={() => void reload()}>Retry</Button></Card>}
     <div className="ap-summary">
       <Card className="ap-stat"><div><span>Awaiting my approval</span><i className="ap-stat-icon amber"><Clock3 size={19}/></i></div><strong>{mine}</strong><small>Actionable in loaded records</small></Card>
       <Card className="ap-stat"><div><span>In review</span><i className="ap-stat-icon blue"><ClipboardList size={19}/></i></div><strong>{inReview}</strong><small>Pending workflows shown</small></Card>
@@ -403,7 +403,7 @@ export default function ApprovalsLive({notificationTarget}:{notificationTarget?:
       <SectionTabs tabs={tabs} selected={tab} counts={{'My requests / reviews':mine}}
         onChange={value => {setTab(value as Tab); setSearch('');setStatus('All statuses');setTypeFilter('All types');organizationFilter.reset();}}/>
       {tab === 'Request types' ? <div className="ap-types-content"><div className="ap-types-heading">
-        <div><h2>Configurable request types</h2><p>New versions do not modify existing requests.</p></div>
+        <div><h2>Configurable request types</h2><p className="ui-supporting-text">New versions do not modify existing requests.</p></div>
         {lookups?.canConfigure && <Button variant="primary" icon={<Plus size={16}/>} onClick={() => setTypeEditor('new')}>New request type</Button>}</div>
         <div className="ap-types-list">{types.map(t => <button className="ap-type-row" key={t.id}
           onClick={() => lookups?.canConfigure ? setTypeEditor(t) : undefined}>
@@ -438,12 +438,12 @@ export default function ApprovalsLive({notificationTarget}:{notificationTarget?:
             <td className="ap-row-arrow"><ArrowLeftRight size={18}/></td>
           </tr>)}</tbody></table></div>
         {!visible.length && <div className="ap-no-results"><ClipboardList size={25}/><h3>{loading ? 'Loading requests...' : 'No requests found'}</h3>
-          <p>Try another filter or create your first request.</p></div>}
+          <p className="ui-supporting-text">Try another filter or create your first request.</p></div>}
         <div className="ap-table-footer"><span>{visible.length} shown · {total} accessible request(s){limited ? ' · first 200 loaded' : ''}</span>
           <span>Select a row for decisions, details and timeline</span></div>
       </>}
     </Card>
-    {limited && <p className="ap-live-notice">The most recent 200 requests are shown. KPIs and exports use only loaded records, not the complete history.</p>}
+    {limited && <p className="ap-live-notice ui-supporting-text">The most recent 200 requests are shown. KPIs and exports use only loaded records, not the complete history.</p>}
     {lookups && create && <RequestForm types={types} lookups={lookups} close={() => setCreate(false)} saved={reload}/>}
     {lookups && typeEditor && <TypeForm initial={typeEditor === 'new' ? undefined : typeEditor} lookups={lookups}
       close={() => setTypeEditor(null)} saved={reload}/>}
