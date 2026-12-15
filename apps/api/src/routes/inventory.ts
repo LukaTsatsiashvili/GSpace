@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
+import { equivalentInventoryUnit } from '../services/inventory-units.js';
 import { principal, requireAuth, type AuthPrincipal } from '../security/auth.js';
 import { departmentManager, departmentIds } from '../security/department-scope.js';
 
@@ -21,13 +22,13 @@ function check(ok:unknown,message:string,status=409): asserts ok {if(!ok)throw n
 const run = (fn:(req:Request,res:Response)=>Promise<void>) => (req:Request,res:Response,next:NextFunction) => {void fn(req,res).catch(e=>{if(e instanceof InventoryError)res.status(e.status).json({error:{code:'INVENTORY_ERROR',message:e.message}});else if(e instanceof Prisma.PrismaClientKnownRequestError && ['P2002','P2003','P2034'].includes(e.code))res.status(409).json({error:{code:'INVENTORY_CONFLICT',message:'Duplicate record or concurrent change. Reload and retry.'}});else next(e);});};
 const tx = <T>(fn:(t:Prisma.TransactionClient)=>Promise<T>)=>db.$transaction(fn,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
 const locationInclude = {branch:{select:{name:true}},department:{select:{name:true}}} satisfies Prisma.InventoryLocationInclude;
-const stockInclude = {location:{include:locationInclude}} satisfies Prisma.InventoryStockInclude;
+const stockInclude = {location:{include:locationInclude},_count:{select:{movements:true}}} satisfies Prisma.InventoryStockInclude;
 type Stock = Prisma.InventoryStockGetPayload<{include:typeof stockInclude}>;
 function code(n:number){return 'STK-'+String(n).padStart(5,'0');}
-function stockView(s:Stock){return {id:s.id,code:code(s.number),name:s.name,category:s.category,unit:s.unit,onHand:s.onHand,minimum:s.minimum,locationId:s.locationId,location:s.location.name,branchId:s.location.branchId,branch:s.location.branch.name,departmentId:s.location.departmentId,department:s.location.department?.name??null,updated:s.updatedAt.toISOString()};}
+function stockView(s:Stock){return {id:s.id,code:code(s.number),name:s.name,category:s.category,unit:s.unit,onHand:s.onHand,minimum:s.minimum,hasMovements:s._count.movements>0,locationId:s.locationId,location:s.location.name,branchId:s.location.branchId,branch:s.location.branch.name,departmentId:s.location.departmentId,department:s.location.department?.name??null,updated:s.updatedAt.toISOString()};}
 const movementInclude = {stock:{include:stockInclude}} satisfies Prisma.InventoryMovementInclude;
 type Movement = Prisma.InventoryMovementGetPayload<{include:typeof movementInclude}>;
-function movementView(m:Movement){return {id:m.id,date:m.createdAt.toISOString(),action:m.action,item:m.stock.name,code:code(m.stock.number),stockId:m.stockId,branchId:m.stock.location.branchId,branch:m.stock.location.branch.name,department:m.stock.location.department?.name??null,location:m.stock.location.name,performer:m.actorName,recipient:m.recipientName,context:m.reason,quantity:m.quantity,unit:m.unit,before:m.before,after:m.after};}
+function movementView(m:Movement){return {id:m.id,date:m.createdAt.toISOString(),action:m.action,item:m.stock.name,code:code(m.stock.number),stockId:m.stockId,branchId:m.stock.location.branchId,branch:m.stock.location.branch.name,department:m.stock.location.department?.name??null,location:m.stock.location.name,performer:m.actorName,recipient:m.recipientName,context:m.reason,originalIssueId:m.originalIssueId,quantity:m.quantity,unit:m.unit,before:m.before,after:m.after};}
 async function audit(t:Prisma.TransactionClient,a:AuthPrincipal,action:string,details:object){await t.securityAuditEvent.create({data:{actorUserId:a.userId,action:'INVENTORY_'+action,success:true,details:JSON.stringify(details)}});}
 async function load(t:Prisma.TransactionClient,a:AuthPrincipal,stockId:string){const row=await t.inventoryStock.findFirst({where:{id:stockId,location:activeScope(a)},include:stockInclude});check(row,'Stock item unavailable or outside your scope',404);return row;}
 router.use(requireAuth);
@@ -72,6 +73,7 @@ router.post('/stock/:id/minimum',run(async(req,res)=>{
 router.post('/stock/:id/unit',run(async(req,res)=>{
  const a=principal(res);const stockId=id.parse(req.params.id);const v=z.object({unit:measurementUnit,expectedUnit:name,reason}).strict().parse(req.body);
  await tx(async t=>{const s=await load(t,a,stockId);check(s.unit===v.expectedUnit,'Unit changed since review; reload and retry');check(s.unit!==v.unit,'Choose a different unit',400);
+ check((s._count.movements===0&&s.onHand===0)||equivalentInventoryUnit(s.unit,v.unit),'Used stock cannot change its measurement meaning. Register a new stock record and reconcile quantities through an authorized operation.',409);
  const changed=await t.inventoryStock.updateMany({where:{id:s.id,unit:s.unit},data:{unit:v.unit}});check(changed.count===1,'Unit changed; reload and retry');
  await audit(t,a,'UNIT_CORRECTED',{stockId:s.id,before:s.unit,after:v.unit,onHand:s.onHand,minimum:s.minimum,reason:v.reason});});
  res.json({ok:true});
@@ -91,13 +93,42 @@ router.post('/stock/:id/movements',run(async(req,res)=>{
  await audit(t,a,v.action,{stockId:s.id,movementId:movement.id,before,after,unit:s.unit,recipientId:recipient?.id??null,reason:v.reason});return {onHand:after};});
  res.status(201).json(result);
 }));
+// A return is a new factual movement, not a rewrite of its original issue.
+router.get('/stock/:id/returnable-issues',run(async(req,res)=>{
+ const a=principal(res);const stockId=id.parse(req.params.id);
+ const result=await tx(async t=>{
+  const stock=await load(t,a,stockId);
+  const issues=await t.inventoryMovement.findMany({where:{stockId,action:'ISSUE'},include:{returns:{select:{quantity:true}}},orderBy:[{createdAt:'desc'},{id:'desc'}]});
+  const eligible=issues.map(issue=>({id:issue.id,date:issue.createdAt.toISOString(),recipient:issue.recipientName,unit:issue.unit,issued:-issue.quantity,remaining:-issue.quantity-issue.returns.reduce((sum,r)=>sum+r.quantity,0)})).filter(issue=>issue.remaining>0&&equivalentInventoryUnit(issue.unit,stock.unit));
+  return {issues:eligible.slice(0,200),limited:eligible.length>200};
+ });res.json(result);
+}));
+router.post('/stock/:id/returns',run(async(req,res)=>{
+ const a=principal(res);const stockId=id.parse(req.params.id);
+ const v=z.object({originalIssueId:id,quantity:qty.min(1),expectedOnHand:qty,expectedUnit:name,reason,usable:z.literal(true)}).strict().parse(req.body);
+ const result=await tx(async t=>{
+  const s=await load(t,a,stockId);
+  check(s.onHand===v.expectedOnHand&&s.unit===v.expectedUnit,'Stock or unit changed since review; reload and retry');
+  const issue=await t.inventoryMovement.findFirst({where:{id:v.originalIssueId,stockId,action:'ISSUE'},include:{returns:{select:{quantity:true}}}});
+  check(issue,'Choose the original issue for this stock record',400);
+  check(equivalentInventoryUnit(issue.unit,s.unit),'The original issue uses a different measurement meaning; reconcile manually');
+  const remaining=-issue.quantity-issue.returns.reduce((sum,r)=>sum+r.quantity,0);
+  check(v.quantity<=remaining,'Return exceeds the outstanding issued quantity');
+  const after=s.onHand+v.quantity;check(after<=1000000000,'Stock quantity limit exceeded');
+  const changed=await t.inventoryStock.updateMany({where:{id:s.id,onHand:s.onHand,unit:s.unit},data:{onHand:after}});
+  check(changed.count===1,'Stock changed; reload and retry');
+  const movement=await t.inventoryMovement.create({data:{stockId,originalIssueId:issue.id,action:'RETURN',quantity:v.quantity,before:s.onHand,after,unit:s.unit,actorId:a.userId,actorName:a.fullName,recipientId:issue.recipientId,recipientName:issue.recipientName,reason:v.reason}});
+  await audit(t,a,'RETURN',{stockId,movementId:movement.id,originalIssueId:issue.id,quantity:v.quantity,before:s.onHand,after,unit:s.unit,reason:v.reason});
+  return {onHand:after,remaining:remaining-v.quantity};
+ });res.status(201).json(result);
+}));
 function cell(v:unknown){let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=+\-@\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
 router.post('/export',run(async(req,res)=>{
  const a=principal(res);check(a.permissions.includes('reports.export'),'Export permission required',403);
  const v=z.object({type:z.enum(['stock','history']),ids:z.array(id).min(1).max(1000)}).strict().parse(req.body);check(new Set(v.ids).size===v.ids.length,'Duplicate IDs',400);
  const csv=await tx(async t=>{
  let rows:unknown[][];if(v.type==='stock'){const items=await t.inventoryStock.findMany({where:{id:{in:v.ids},location:scope(a)},include:stockInclude});check(items.length===v.ids.length,'Stock records not accessible',403);rows=[['Stock ID','Name','Category','Branch','Department','Location','Current Stock','Minimum Stock','Unit'],...items.map(s=>[code(s.number),s.name,s.category,s.location.branch.name,s.location.department?.name,s.location.name,s.onHand,s.minimum,s.unit])];}
- else{const items=await t.inventoryMovement.findMany({where:{id:{in:v.ids},stock:{location:scope(a)}},include:movementInclude});check(items.length===v.ids.length,'Movement records not accessible',403);rows=[['Date','Action','Stock ID','Name','Branch','Department','Location','Actor','Recipient','Reason','Delta','Before','After','Unit'],...items.map(m=>{const x=movementView(m);return [x.date,x.action,x.code,x.item,x.branch,x.department,x.location,x.performer,x.recipient,x.context,x.quantity,x.before,x.after,x.unit];})];}
+ else{const items=await t.inventoryMovement.findMany({where:{id:{in:v.ids},stock:{location:scope(a)}},include:movementInclude});check(items.length===v.ids.length,'Movement records not accessible',403);rows=[['Date','Action','Stock ID','Name','Branch','Department','Location','Actor','Recipient','Reason','Delta','Before','After','Unit','Original Issue ID'],...items.map(m=>{const x=movementView(m);return [x.date,x.action,x.code,x.item,x.branch,x.department,x.location,x.performer,x.recipient,x.context,x.quantity,x.before,x.after,x.unit,x.originalIssueId];})];}
  await audit(t,a,'EXPORTED',{type:v.type,count:v.ids.length});return rows.map(r=>r.map(cell).join(',')).join('\r\n');});
  res.attachment('gspace-inventory-'+v.type+'.csv').type('text/csv').send('\uFEFF'+csv);
 }));
