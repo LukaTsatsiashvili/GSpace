@@ -1,3 +1,4 @@
+import { openCustodyStates, openMaintenanceStates } from '../services/lifecycle-states.js';
 import { Prisma, type Resource } from '@prisma/client';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import { db } from '../db.js';
 import { principal, requireAuth, requirePermission, type AuthPrincipal } from '../security/auth.js';
 import { resourceDepartmentScope, departmentIds, departmentManager } from '../security/department-scope.js';
 const router=Router();
-const active=['Open','In progress','Resolved'];
+const active=openMaintenanceStates();
 const central=(a:AuthPrincipal)=>['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(a.roleKey);
 const scope=(a:AuthPrincipal):Prisma.ResourceWhereInput=>central(a)?{}:{branchId:a.branchId,...resourceDepartmentScope(a)};
 const incidentScope=(a:AuthPrincipal):Prisma.MaintenanceIncidentWhereInput=>central(a)?{}:{originBranchId:a.branchId,...(departmentManager(a)?{originDepartmentId:{in:departmentIds(a)}}:{}),resource:scope(a)};
@@ -32,7 +33,7 @@ async function log(t:Prisma.TransactionClient,a:AuthPrincipal,r:Row,action:strin
 async function resourceLog(t:Prisma.TransactionClient,a:AuthPrincipal,r:Resource,action:string,status:string,condition:string){await t.resourceAuditEvent.create({data:{resourceId:r.id,assetCode:r.assetCode,actorId:a.userId,actorName:a.fullName,action,before:{status:r.status,condition:r.condition},after:{status,condition}}});}
 async function lock(t:Prisma.TransactionClient,rid:string){await t.$queryRaw`SELECT "id" FROM "Resource" WHERE "id"=${rid} FOR UPDATE`;}
 async function load(t:Prisma.TransactionClient,a:AuthPrincipal,key:string){const r=await t.maintenanceIncident.findFirst({where:{id:key,...incidentScope(a)},include});check(r,'Incident not found',404);await lock(t,r.resourceId);return r;}
-async function current(t:Prisma.TransactionClient,r:Resource){const items=await t.assignmentItem.findMany({where:{resourceId:r.id,status:{in:['PENDING','ACCEPTED','ISSUE_REPORTED','RETURN_REQUESTED','TRANSFER_PENDING']}},include:{assignment:{include:{recipient:true}}}});if(r.status==='AVAILABLE'){check(!items.length,'Asset custody requires reconciliation');return null;}check(r.status==='ASSIGNED'&&items.length===1&&['ACCEPTED','ISSUE_REPORTED'].includes(items[0].status)&&items[0].assignment.recipient.active&&items[0].assignment.recipient.branchId===r.branchId&&(!r.departmentId||items[0].assignment.recipient.departmentId===r.departmentId),'Finish pending handover or reconcile custody first');return items[0].id;}
+async function current(t:Prisma.TransactionClient,r:Resource){const items=await t.assignmentItem.findMany({where:{resourceId:r.id,status:{in:openCustodyStates()}},include:{assignment:{include:{recipient:true}}}});if(r.status==='AVAILABLE'){check(!items.length,'Asset custody requires reconciliation');return null;}check(r.status==='ASSIGNED'&&items.length===1&&['ACCEPTED','ISSUE_REPORTED'].includes(items[0].status)&&items[0].assignment.recipient.active&&items[0].assignment.recipient.branchId===r.branchId&&(!r.departmentId||items[0].assignment.recipient.departmentId===r.departmentId),'Finish pending handover or reconcile custody first');return items[0].id;}
 const userSelect={id:true,fullName:true,branchId:true,departmentId:true,role:{select:{key:true,grants:{select:{permission:{select:{key:true}}}}}},ledDepartments:{where:{active:true},select:{id:true,branchId:true}}} satisfies Prisma.UserSelect;
 type Person=Prisma.UserGetPayload<{select:typeof userSelect}>;
 function eligible(p:Person,r:{branchId:string;departmentId:string|null}){return p.role.key!=='EMPLOYEE'&&p.role.grants.some(g=>g.permission.key==='maintenance.manage')&&(['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(p.role.key)||p.branchId===r.branchId&&(p.role.key!=='DEPARTMENT_LEAD'||p.ledDepartments.some(d=>d.id===r.departmentId&&d.branchId===r.branchId)));}
