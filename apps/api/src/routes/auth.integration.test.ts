@@ -1067,7 +1067,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/types', both, {
       ...approvalConfig, steps: [{ mode: 'ANY', targets: [{ kind: 'USER', id: employee.id }] }]
     })).status, 400);
-    const approvedType = await approvalWrite('/types', both, approvalConfig);
+    const approvedType = await approvalWrite('/types', both, {...approvalConfig,fulfillmentType:'RESOURCE_ASSIGNMENT'});
     assert.equal(approvedType.status, 201);
     const typeId = (await approvedType.json() as { id: string }).id;
     const lookups = await fetch(base + '/api/v1/approvals/lookups', { headers: { cookie: both } });
@@ -1103,6 +1103,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const approvalCode = (await createdApproval.json() as { code: string }).code;
     const approval = await db.approvalRequest.findUniqueOrThrow({ where: { code: approvalCode } });
     assert.equal(approval.status, 'PENDING');
+    const initialDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
+    assert.equal((await initialDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'AWAITING_APPROVAL');
     assert.equal(approval.beneficiaryId, employee.id);
     const beforeNotice=await db.notification.findFirstOrThrow({where:{recipientId:adminIdentity.id,entityType:'approval',entityId:approval.id,activeKey:'review:0'}});
     const noticeList=await fetch(base+'/api/v1/notifications?limit=50',{headers:{cookie:both}});
@@ -1142,6 +1144,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
       { decision: 'APPROVED', comment: '' })).status, 200);
     assert.equal((await db.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } })).status, 'APPROVED');
+    const approvedDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
+    const fulfilledView=(await approvedDetail.json() as {request:{approvalStatus:string;fulfillmentStatus:string;fulfillmentType:string}}).request;
+    assert.equal(fulfilledView.approvalStatus,'APPROVED');assert.equal(fulfilledView.fulfillmentStatus,'NOT_STARTED');assert.equal(fulfilledView.fulfillmentType,'RESOURCE_ASSIGNMENT');
     assert.equal(await db.notification.count({where:{entityType:'approval',entityId:approval.id,activeKey:{not:null}}}),0);
     assert.ok(await db.notification.findFirst({where:{entityType:'approval',entityId:approval.id,title:'Request approved'}}));
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
@@ -1175,7 +1180,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/'+imageRequestRow.id+'/resubmit',managerCookies,{reason:'Updated evidence',values:{},images:[{fieldKey:'photos',existingId:imageId}]})).status,200);
     assert.equal(await db.approvalImage.count({where:{requestId:imageRequestRow.id,active:true}}),1);
     const updateApprovalConfig = await approvalWrite('/types/' + typeId, both,
-      { ...approvalConfig, description: 'Updated without touching existing requests', beneficiaryRequired: false }, 'PUT');
+      { ...approvalConfig, description: 'Updated without touching existing requests', beneficiaryRequired: false,fulfillmentType:'APPROVAL_ONLY' }, 'PUT');
     assert.equal(updateApprovalConfig.status, 200);
     assert.equal((await db.approvalTypeVersion.count({ where: { typeId } })), 2);
     assert.equal((await db.approvalRequest.findUniqueOrThrow({
@@ -1188,6 +1193,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       where: { code: secondApprovalCode }, include: { version: true }
     });
     assert.equal(secondRequest.version.version, 2);
+    assert.equal(secondRequest.version.fulfillmentType,'APPROVAL_ONLY');
+    assert.equal((await db.approvalRequest.findUniqueOrThrow({where:{id:approval.id},include:{version:true}})).version.fulfillmentType,'RESOURCE_ASSIGNMENT');
     assert.equal((await approvalWrite('/' + secondRequest.id + '/decision', reviewerCookies,
       { decision: 'CHANGES_REQUESTED', comment: '' })).status, 400);
     assert.equal((await approvalWrite('/' + secondRequest.id + '/decision', reviewerCookies,
@@ -1204,6 +1211,13 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await db.approvalRequest.findUniqueOrThrow({
       where: { id: secondRequest.id }
     })).status, 'REJECTED');
+    const approvalOnlyResponse=await approvalWrite('/',managerCookies,{...makeApproval,beneficiaryId:null});
+    assert.equal(approvalOnlyResponse.status,201);
+    const approvalOnlyCode=(await approvalOnlyResponse.json() as {code:string}).code;
+    const approvalOnly=await db.approvalRequest.findUniqueOrThrow({where:{code:approvalOnlyCode}});
+    for(const cookie of [reviewerCookies,reviewerCookies,both])assert.equal((await approvalWrite('/'+approvalOnly.id+'/decision',cookie,{decision:'APPROVED',comment:''})).status,200);
+    const approvalOnlyDetail=await fetch(base+'/api/v1/approvals/'+approvalOnly.id,{headers:{cookie:both}});
+    assert.equal((await approvalOnlyDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'COMPLETED');
     const exportedApprovals = await approvalWrite('/export/csv', both, {
       requestIds: [approval.id, secondRequest.id]
     });
