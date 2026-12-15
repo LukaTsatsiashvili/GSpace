@@ -73,7 +73,7 @@
 .ad-retention-card{display:flex;flex-direction:column;gap:11px;padding:17px;border:1px solid var(--border);border-radius:11px;min-width:0}
 .ad-retention-card>span,.ad-retention-card>small{color:var(--muted);font-size:10px;line-height:1.4}
 .ad-retention-card strong{font-size:17px;font-weight:800}
-.ad-retention-note{margin:20px 19px;padding:14px 15px;background:var(--accent-soft);border-radius:9px;font-size:11px;line-height:1.65}
+.ad-retention-note{margin:20px 19px;padding:14px 15px;background:var(--accent-soft);border-radius:9px;}
 .ad-preview-caption{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 0;color:var(--muted);font-size:11px}
 /* Centered filter and settings dialogs; side drawers for record details. */
 .ad-overlay{position:fixed;inset:0;z-index:48;display:flex;justify-content:flex-end;background:#07111fcf}
@@ -96,7 +96,7 @@
 .ad-field{display:flex;flex-direction:column;gap:8px;min-width:0}
 .ad-field>span{font-size:11px;font-weight:800}
 .ad-field .ui-select,.ad-field .ui-input{font-size:12px}
-.ad-info-banner{padding:15px;margin:20px 0 0;background:var(--accent-soft);border-radius:9px;font-size:11px;line-height:1.65}
+.ad-info-banner{padding:15px;margin:20px 0 0;background:var(--accent-soft);border-radius:9px;}
 .ad-error{color:var(--danger);font-size:11px;line-height:1.5;margin:12px 0 0}
 .ad-detail-tags{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:11px;margin-bottom:18px}
 .ad-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -113,7 +113,7 @@
 .ad-change-head.next{color:var(--status-success-fg)}
 .ad-change-card p{color:var(--muted);font-size:11px;margin:13px 14px 5px}
 .ad-change-card strong{display:block;font-size:12px;margin:0 14px 15px}
-.ad-muted-copy{font-size:11px;line-height:1.75;color:var(--muted);margin:0}
+.ad-muted-copy{;color:var(--muted);margin:0}
 .ad-notice-layer{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#07111fdb;padding:15px}
 .ad-notice{width:min(420px,100%);padding:25px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:0 25px 70px #0005;color:var(--text)}
 .ad-notice-icon{display:grid;place-items:center;width:45px;height:45px;color:var(--accent);background:var(--accent-soft);border-radius:11px}

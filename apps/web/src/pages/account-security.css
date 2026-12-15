@@ -18,7 +18,7 @@
 .account-profile-details>div{display:flex;flex-direction:column;gap:8px;padding:15px;border:1px solid var(--border);border-radius:9px;min-width:0}
 .account-profile-details small{color:var(--muted);font-size:11px}
 .account-profile-details strong{font-size:12px;overflow-wrap:anywhere}
-.account-security-note{font-size:12px;line-height:1.6;margin:0;padding:15px 17px;border-radius:9px;background:var(--accent-soft)}
+.account-security-note{;margin:0;padding:15px 17px;border-radius:9px;background:var(--accent-soft)}
 .account-security-form{display:flex;flex-direction:column;gap:10px}
 .account-security-form-heading{display:flex;align-items:center;gap:13px;margin-bottom:11px}
 .account-security-form-heading>span{width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--accent-soft);color:var(--accent)}
@@ -26,7 +26,7 @@
 .account-security-form-heading p{font-size:12px;color:var(--muted);margin:0}
 .account-security-form label{font-size:12px;font-weight:750;margin-top:8px}
 .account-security-form .ui-input{min-height:43px}
-.account-security-hint{font-size:11px;color:var(--muted);margin:0;line-height:1.55}
+.account-security-hint{;color:var(--muted);margin:0;}
 .account-security-visibility{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;margin-top:3px;padding:4px 0;background:none;border:0;color:var(--accent);cursor:pointer;font-size:11px}
 .account-security-error{font-size:12px;color:var(--danger);margin:5px 0 0}
 .account-security-form-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:19px;padding-top:19px;border-top:1px solid var(--border)}

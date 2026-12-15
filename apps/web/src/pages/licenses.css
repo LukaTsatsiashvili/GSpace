@@ -112,7 +112,7 @@
 .lic-person small{font-size:10px;color:var(--muted)}
 .lic-mini-assigned{display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:6px 8px;white-space:nowrap;font-size:10px;font-weight:800}
 .lic-assignment-list .ui-button{min-height:33px;font-size:11px}
-.lic-muted-note{font-size:10px;color:var(--muted);line-height:1.6;margin:11px 0 0}
+.lic-muted-note{;color:var(--muted);margin:11px 0 0}
 .lic-inline-info{display:flex;flex-direction:column;gap:7px;padding:14px;border:1px solid var(--border);border-radius:9px}
 .lic-inline-info small{font-size:10px;color:var(--muted)}
 .lic-inline-info strong{font-size:11px}
@@ -129,7 +129,7 @@
 .lic-timeline>div:before{content:"";position:absolute;left:-3px;top:5px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .lic-timeline strong{font-size:11px;font-weight:800}
 .lic-timeline small{font-size:10px;color:var(--muted)}
-.lic-info-banner{background:var(--accent-soft);padding:15px;border-radius:9px;font-size:11px;line-height:1.7;color:var(--text);margin:18px 0 2px}
+.lic-info-banner{background:var(--accent-soft);padding:15px;border-radius:9px;color:var(--text);margin:18px 0 2px}
 .lic-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 13px}
 .lic-field{display:flex;flex-direction:column;gap:8px;min-width:0}
 .lic-field>label{color:var(--text);font-size:11px;font-weight:800}
