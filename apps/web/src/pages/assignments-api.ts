@@ -6,6 +6,7 @@ export type AssignmentStatus =
   'Return requested' | 'Transfer pending' | 'Completed' | 'Cancelled';
 export type AssignmentAsset = {
   itemId: string; resourceId: string; id: string; name: string; condition: string;
+  departmentId:string|null; currentCondition:string;
   receipt: ItemStatus; sourceItemId: string | null; sourceRecipientId: string | null;
   receiptNotes: string; acceptedAt: string | null; returnedAt: string | null;
   returnCondition: string | null;
@@ -20,8 +21,8 @@ export type Assignment = {
     confirmationMode?: string; recordedByUserId?: string; recipientId?: string; note?: string;
   } | null }[];
 };
-export type Recipient = { id: string; fullName: string; branchId: string };
-export type AvailableAsset = { id: string; assetCode: string; name: string; condition: string; branchId: string };
+export type Recipient = { id: string; fullName: string; branchId: string; departmentId:string|null };
+export type AvailableAsset = { id: string; assetCode: string; name: string; condition: string; branchId: string;departmentId:string|null };
 export type Lookups = {
   recipients: Recipient[]; availableAssets: AvailableAsset[];
   branches: { id: string; name: string }[]; canManage: boolean;

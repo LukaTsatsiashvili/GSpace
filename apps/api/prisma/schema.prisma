@@ -373,6 +373,17 @@ model ApprovalType {
   updatedAt      DateTime              @updatedAt
 }
 
+enum ApprovalFulfillmentType {
+  UNCLASSIFIED
+  APPROVAL_ONLY
+  MANUAL_FULFILLMENT
+  RESOURCE_ASSIGNMENT
+  RESOURCE_TRANSFER
+  INVENTORY_FULFILLMENT
+  LICENSE_SUBSCRIPTION
+  MAINTENANCE
+}
+
 model ApprovalTypeVersion {
   id           String            @id @default(uuid())
   typeId       String
@@ -382,6 +393,7 @@ model ApprovalTypeVersion {
   steps        Json              @default("[]")
   deadlineDays Int               @default(3)
   beneficiaryRequired Boolean @default(false)
+  fulfillmentType ApprovalFulfillmentType @default(UNCLASSIFIED)
   requests     ApprovalRequest[]
   createdAt    DateTime          @default(now())
 

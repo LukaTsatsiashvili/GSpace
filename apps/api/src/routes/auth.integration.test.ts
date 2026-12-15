@@ -367,11 +367,11 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(auditOfFiles.some(entry => entry.action === 'DOCUMENT_ADDED'), true);
     assert.equal(auditOfFiles.some(entry => entry.action === 'DOCUMENT_DELETED'), true);
 
-    const updatedAsset = await resourceApi('/' + createdAsset.id, 'PATCH', {
-      ...resourceTemplate, name: 'Integration Test Laptop Updated', status: 'RETIRED',
-      documents: undefined
-    });
-    assert.equal(updatedAsset.status, 200);
+    const lifecycleApi=(assetId:string,body:object)=>resourceApi('/'+assetId+'/lifecycle','POST',body);
+    assert.equal((await resourceApi('/','POST',{...resourceTemplate,status:'RETIRED',documents:[]})).status,409);
+    assert.equal((await resourceApi('/'+createdAsset.id,'PATCH',{...resourceTemplate,status:'RETIRED'})).status,409);
+    assert.equal((await resourceApi('/'+createdAsset.id,'PATCH',{...resourceTemplate,condition:'Damaged'})).status,409);
+    assert.equal((await lifecycleApi(createdAsset.id,{action:'retire',reason:'Fixture retirement for lifecycle regression'})).status,200);
     assert.equal((await db.resource.findUniqueOrThrow({ where: { id: createdAsset.id } })).status, 'RETIRED');
     const history = await fetch(base + '/api/v1/resources/' + createdAsset.id + '/audit', {
       headers: { cookie: both }
@@ -379,7 +379,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(history.status, 200);
     const auditData = await history.json() as { events: { action: string }[] };
     assert.ok(auditData.events.some(v => v.action === 'CREATED'));
-    assert.ok(auditData.events.some(v => v.action === 'UPDATED'));
+    assert.ok(auditData.events.some(v => v.action === 'RETIRED'));
+    assert.equal((await lifecycleApi(createdAsset.id,{action:'restore',condition:'Good',reason:'Fixture restoration for metadata regression'})).status,200);
+    assert.equal((await resourceApi('/'+createdAsset.id,'PATCH',{...resourceTemplate,name:'Integration Test Laptop Updated'})).status,200);
 
     // Asset Manager is permitted to edit details, never to register new records or read financial data.
     const assetManagerRole = await db.role.findUniqueOrThrow({ where: { key: 'ASSET_MANAGER' } });
@@ -505,7 +507,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       ...resourceTemplate, name: 'Completed Later', category: 'Test New Equipment',
       customFields: {}, status: 'AVAILABLE'
     });
-    assert.equal(stillRequiredOnEdit.status, 400);
+    assert.equal(stillRequiredOnEdit.status, 200,'Missing supplemental specifications must not block metadata edits');
     const filledLater = await resourceApi('/' + incompleteResource.id, 'PATCH', {
       ...resourceTemplate, name: 'Completed Later', category: 'Test New Equipment',
       customFields: { identification: 'COMPLETED-EDIT-1' }, status: 'AVAILABLE'
@@ -702,12 +704,25 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       recipientId: employee.id, resourceIds: [incompleteResource.id], dueAt: null, notes: ''
     });
     assert.equal(deniedIssue.status, 401);
+    const issueFixture={recipientId:employee.id,resourceIds:[incompleteResource.id],dueAt:null,notes:''};
+    await db.resource.update({where:{id:incompleteResource.id},data:{condition:'Damaged'}});
+    assert.equal((await assignmentWrite('/',both,issueFixture)).status,409);
+    const damagedLookups=await fetch(base+'/api/v1/assignments/lookups',{headers:{cookie:both}});
+    assert.ok(!(await damagedLookups.json() as {availableAssets:{id:string}[]}).availableAssets.some(a=>a.id===incompleteResource.id));
+    await db.resource.update({where:{id:incompleteResource.id},data:{condition:'Poor'}});
+    assert.equal((await assignmentWrite('/',both,issueFixture)).status,400);
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:incompleteResource.id}})).status,'AVAILABLE');
     const createdAssignment = await assignmentWrite('/', both, {
-      recipientId: employee.id, resourceIds: [incompleteResource.id], dueAt: null, notes: '=1+1'
+      recipientId: employee.id, resourceIds: [incompleteResource.id], dueAt: null, notes: '=1+1 — Inspected and suitable for use'
     });
     assert.equal(createdAssignment.status, 201);
     const assignmentId = (await createdAssignment.json() as { id: string }).id;
     const item = await db.assignmentItem.findFirstOrThrow({ where: { assignmentId } });
+    const assignedNow=await db.resource.findUniqueOrThrow({where:{id:incompleteResource.id}});
+    const assignedEdit={...resourceTemplate,name:'Assigned metadata updated',category:assignedNow.category,condition:assignedNow.condition,status:'ASSIGNED',branchId:assignedNow.branchId,departmentId:assignedNow.departmentId,location:assignedNow.location,serialNumber:assignedNow.serialNumber,customFields:assignedNow.customFields};
+    assert.equal((await resourceApi('/'+assignedNow.id,'PATCH',assignedEdit)).status,200);
+    assert.equal((await lifecycleApi(assignedNow.id,{action:'retire',reason:'Attempt while assigned must fail'})).status,409);
+    assert.equal((await db.assignmentItem.findUniqueOrThrow({where:{id:item.id}})).status,'PENDING');
     assert.equal((await db.resource.findUniqueOrThrow({ where: { id: incompleteResource.id } })).status, 'ASSIGNED');
     // Resources must reflect the recipient immediately, without inventing acceptance.
     const assignedResource = await fetch(base + '/api/v1/resources/' + incompleteResource.id,
@@ -837,6 +852,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     })).status, 401);
     assert.equal((await assignmentWrite('/' + secondTransferId + '/receipt', both, {
       decisions: [{ itemId: nextItem.id, decision: 'ACCEPT', notes: '' }]
+    })).status, 403);
+    assert.equal((await assignmentWrite('/' + secondTransferId + '/receipt', managerCookies, {
+      onBehalfOf:true,decisions: [{ itemId: nextItem.id, decision: 'ACCEPT', notes: 'Independent manager witnessed handover' }]
     })).status, 200);
     assert.equal((await db.assignmentItem.findUniqueOrThrow({ where: { id: originalItem.id } })).status, 'TRANSFERRED');
     const acceptedTransferResource = await fetch(base + '/api/v1/resources/' + incompleteResource.id,
@@ -1067,7 +1085,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/types', both, {
       ...approvalConfig, steps: [{ mode: 'ANY', targets: [{ kind: 'USER', id: employee.id }] }]
     })).status, 400);
-    const approvedType = await approvalWrite('/types', both, approvalConfig);
+    const approvedType = await approvalWrite('/types', both, {...approvalConfig,fulfillmentType:'RESOURCE_ASSIGNMENT'});
     assert.equal(approvedType.status, 201);
     const typeId = (await approvedType.json() as { id: string }).id;
     const lookups = await fetch(base + '/api/v1/approvals/lookups', { headers: { cookie: both } });
@@ -1103,6 +1121,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const approvalCode = (await createdApproval.json() as { code: string }).code;
     const approval = await db.approvalRequest.findUniqueOrThrow({ where: { code: approvalCode } });
     assert.equal(approval.status, 'PENDING');
+    const initialDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
+    assert.equal((await initialDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'AWAITING_APPROVAL');
     assert.equal(approval.beneficiaryId, employee.id);
     const beforeNotice=await db.notification.findFirstOrThrow({where:{recipientId:adminIdentity.id,entityType:'approval',entityId:approval.id,activeKey:'review:0'}});
     const noticeList=await fetch(base+'/api/v1/notifications?limit=50',{headers:{cookie:both}});
@@ -1142,6 +1162,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
       { decision: 'APPROVED', comment: '' })).status, 200);
     assert.equal((await db.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } })).status, 'APPROVED');
+    const approvedDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
+    const fulfilledView=(await approvedDetail.json() as {request:{approvalStatus:string;fulfillmentStatus:string;fulfillmentType:string}}).request;
+    assert.equal(fulfilledView.approvalStatus,'APPROVED');assert.equal(fulfilledView.fulfillmentStatus,'NOT_STARTED');assert.equal(fulfilledView.fulfillmentType,'RESOURCE_ASSIGNMENT');
     assert.equal(await db.notification.count({where:{entityType:'approval',entityId:approval.id,activeKey:{not:null}}}),0);
     assert.ok(await db.notification.findFirst({where:{entityType:'approval',entityId:approval.id,title:'Request approved'}}));
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
@@ -1175,7 +1198,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/'+imageRequestRow.id+'/resubmit',managerCookies,{reason:'Updated evidence',values:{},images:[{fieldKey:'photos',existingId:imageId}]})).status,200);
     assert.equal(await db.approvalImage.count({where:{requestId:imageRequestRow.id,active:true}}),1);
     const updateApprovalConfig = await approvalWrite('/types/' + typeId, both,
-      { ...approvalConfig, description: 'Updated without touching existing requests', beneficiaryRequired: false }, 'PUT');
+      { ...approvalConfig, description: 'Updated without touching existing requests', beneficiaryRequired: false,fulfillmentType:'APPROVAL_ONLY' }, 'PUT');
     assert.equal(updateApprovalConfig.status, 200);
     assert.equal((await db.approvalTypeVersion.count({ where: { typeId } })), 2);
     assert.equal((await db.approvalRequest.findUniqueOrThrow({
@@ -1188,6 +1211,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       where: { code: secondApprovalCode }, include: { version: true }
     });
     assert.equal(secondRequest.version.version, 2);
+    assert.equal(secondRequest.version.fulfillmentType,'APPROVAL_ONLY');
+    assert.equal((await db.approvalRequest.findUniqueOrThrow({where:{id:approval.id},include:{version:true}})).version.fulfillmentType,'RESOURCE_ASSIGNMENT');
     assert.equal((await approvalWrite('/' + secondRequest.id + '/decision', reviewerCookies,
       { decision: 'CHANGES_REQUESTED', comment: '' })).status, 400);
     assert.equal((await approvalWrite('/' + secondRequest.id + '/decision', reviewerCookies,
@@ -1204,6 +1229,13 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await db.approvalRequest.findUniqueOrThrow({
       where: { id: secondRequest.id }
     })).status, 'REJECTED');
+    const approvalOnlyResponse=await approvalWrite('/',managerCookies,{...makeApproval,beneficiaryId:null});
+    assert.equal(approvalOnlyResponse.status,201);
+    const approvalOnlyCode=(await approvalOnlyResponse.json() as {code:string}).code;
+    const approvalOnly=await db.approvalRequest.findUniqueOrThrow({where:{code:approvalOnlyCode}});
+    for(const cookie of [reviewerCookies,reviewerCookies,both])assert.equal((await approvalWrite('/'+approvalOnly.id+'/decision',cookie,{decision:'APPROVED',comment:''})).status,200);
+    const approvalOnlyDetail=await fetch(base+'/api/v1/approvals/'+approvalOnly.id,{headers:{cookie:both}});
+    assert.equal((await approvalOnlyDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'COMPLETED');
     const exportedApprovals = await approvalWrite('/export/csv', both, {
       requestIds: [approval.id, secondRequest.id]
     });
@@ -1318,6 +1350,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const leadIssue={recipientId:ownDeptEmployee.id,resourceIds:[ownDeptAsset.id],notes:'Department handover'};
     assert.equal((await assignmentWrite('/',leadCookies,{...leadIssue,recipientId:leadOtherEmployee.id})).status,400);
     assert.equal((await assignmentWrite('/',leadCookies,{...leadIssue,resourceIds:[otherDeptAsset.id]})).status,400);
+    assert.equal((await assignmentWrite('/',both,{...leadIssue,resourceIds:[otherDeptAsset.id]})).status,400,'Central administrator cannot implicitly reallocate an asset');
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:otherDeptAsset.id}})).departmentId,null);
     const leadAssignmentResponse=await assignmentWrite('/',leadCookies,leadIssue);assert.equal(leadAssignmentResponse.status,201);
     const leadAssignmentId=(await leadAssignmentResponse.json() as {id:string}).id;
     const leadItem=await db.assignmentItem.findFirstOrThrow({where:{assignmentId:leadAssignmentId}});

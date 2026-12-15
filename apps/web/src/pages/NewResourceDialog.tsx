@@ -16,7 +16,7 @@ type FormData = {
   branch: string; department: string; location: string; serial: string; warranty: string;
   price: string; currency: 'GEL' | 'USD' | 'EUR';
   purchaseDate: string; supplier: string; usefulLife: string; residual: string;
-  status: 'AVAILABLE' | 'RETIRED';
+  status: ResourceRecord['status'];
 };
 const steps = ['General', 'Specifications', 'Finance', 'Documents', 'Review'];
 const conditions: ResourceCondition[] = ['Excellent', 'Good', 'Fair', 'Damaged', 'Poor'];
@@ -55,7 +55,7 @@ function initialForm(branches: Branch[], categories: Category[], resource: Resou
     purchaseDate: dateOnly(resource?.purchaseDate),
     supplier: resource?.supplier ?? '', usefulLife: String(resource?.usefulLifeMonths ?? ''),
     residual: resource?.residualValue ?? '',
-    status: resource?.status === 'RETIRED' ? 'RETIRED' : 'AVAILABLE'
+    status: resource?.status ?? 'AVAILABLE'
   };
 }
 
@@ -81,6 +81,7 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
   const category = categories.find(c => c.name === form.category);
   const branch = branches.find(b => b.id === form.branch);
   const canAllocate=['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(user.role.key);
+  const canChangeCategory=!editing||(canAllocate&&form.status==='AVAILABLE');
   const departmentOptions=departments.filter(d=>d.branchId===form.branch);
   const update = (key: keyof FormData) => (value: string) => {
     setForm(current => ({ ...current, [key]: value,...(key==='branch'?{department:''}:{}) }));
@@ -93,17 +94,17 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
         placeholder={placeholder} value={form[key]}
         onChange={event => update(key)(event.target.value)}/> :
       <Input type={type} maxLength={key === 'notes' ? 3000 : 200}
-        placeholder={placeholder} value={form[key]}
+        placeholder={placeholder} value={form[key]} readOnly={editing&&((key==='location'&&form.status!=='AVAILABLE')||(key==='serial'&&form.status==='IN_TRANSFER'))}
         onChange={event => update(key)(event.target.value)}/>;
   const go = (next: number) => { setStep(next); setError(''); content.current?.scrollTo({ top: 0 }); };
 
   function validate() {
     if (form.name.trim().length < 2) throw Error('Resource name must contain at least 2 characters.');
     if (!category) throw Error('Select a valid category.');
-    if (!branch) throw Error('Select an active branch.');
+    if (!branch && !editing) throw Error('Select an active branch.');
     if (form.serial.length > 120 || form.location.length > 240) throw Error('Serial or location text is too long.');
     for (const definition of category.definitions) {
-      if (definition.required && !customFields[definition.key]?.trim()) {
+      if (definition.required && (!editing||form.category!==resource?.category) && !customFields[definition.key]?.trim()) {
         throw Error(definition.label + ' is required.');
       }
       if ((customFields[definition.key] ?? '').length > 300) throw Error('Custom field values must be 300 characters or fewer.');
@@ -156,7 +157,7 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
   const continueStep = () => {
     try {
       if (step === 0 && (!form.name.trim() || !category)) throw Error('Enter a resource name and category.');
-      if (step === 1 && !branch) throw Error('Select a valid branch.');
+      if (step === 1 && !branch && !editing) throw Error('Select a valid branch.');
       if (step === 4) { void submit(); return; }
       go(step + 1);
     } catch (err) { setError(err instanceof Error ? err.message : 'Check the form.'); }
@@ -173,7 +174,7 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
   const summary = [
     ['Resource name', form.name], ['Asset ID', resource?.assetCode ?? 'Automatically generated'],
     ['Resource type', form.type], ['Category', form.category],
-    ['Condition', form.condition], ['Branch', branch?.name ?? '—'],['Department',departmentOptions.find(d=>d.id===form.department)?.name??'Unallocated'],
+    ['Condition', form.condition], ['Branch', branch?.name ?? resource?.branch ?? '—'],['Department',departmentOptions.find(d=>d.id===form.department)?.name??resource?.department??'Unallocated'],
     ['Location', form.location || 'Not specified'],
     ['Serial number', form.serial || 'Not specified'],
     ['Purchase price', canFinance && form.price ? form.price + ' ' + form.currency : 'Not specified'],
@@ -201,21 +202,20 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
             <p>Identify the asset. Its unique Asset ID is assigned automatically.</p></div><span>01 / 05</span></div>
           <div className="nw-fields">
             <div className="nw-full"><Field label="Resource name" required>{field('name', 'e.g. Lenovo ThinkPad T14')}</Field></div>
-            <SelectField label="Category" required value={form.category} options={categories.map(c => c.name)}
-              change={value => { update('category')(value); setCustomFields({}); }}/>
-            <SelectField label="Initial condition" required value={form.condition} options={conditions}
-              change={value => update('condition')(value as ResourceCondition)}/>
+            {canChangeCategory?<SelectField label="Category" required value={form.category} options={categories.map(c => c.name)}
+              change={value => { update('category')(value); setCustomFields({}); }}/>:<Field label="Category"><Input readOnly value={form.category}/></Field>}
+            {editing?<Field label="Condition"><Input readOnly value={form.condition}/></Field>:<SelectField label="Initial condition" required value={form.condition} options={conditions}
+              change={value => update('condition')(value as ResourceCondition)}/>}
             <div className="nw-full nw-type"><span>Resource type <b>*</b></span><div>
               {(['Physical Asset', 'Digital Asset', 'Bundle'] as ResourceType[]).map(value =>
                 <button key={value} type="button" className={form.type === value ? 'selected' : ''}
-                  aria-pressed={form.type === value} onClick={() => update('type')(value)}>{value}</button>)}
+                  aria-pressed={form.type === value} disabled={editing} onClick={() => update('type')(value)}>{value}</button>)}
             </div><small>Licenses, subscriptions and consumables have specialized workflows.</small></div>
             <div className="nw-full"><Field label="Description / notes">
               <Textarea rows={3} maxLength={3000} placeholder="Optional notes about this resource"
                 value={form.notes} onChange={event => update('notes')(event.target.value)}/>
             </Field></div>
-            {editing && <SelectField label="Asset status" value={form.status}
-              options={['AVAILABLE', 'RETIRED']} change={value => update('status')(value)}/>}
+            <Field label="Asset status" hint="Status changes through the dedicated business operation."><Input readOnly value={form.status}/></Field>
           </div>
           <Notice icon={<ShieldCheck size={18}/>}>
             <strong>Audited registration.</strong> Authorized administrators create resources; Asset IDs are permanent.
@@ -225,9 +225,10 @@ function NewResourceForm({ close, branches, categories, departments=[],resource,
           <div className="nw-section-title"><div><h3>Specifications &amp; location</h3>
             <p>Where the asset is located and category-specific information.</p></div><span>02 / 05</span></div>
           <div className="nw-fields">
+            {editing?<><Field label="Branch" hint="Use Transfers or a controlled correction to change ownership."><Input readOnly value={resource?.branch??''}/></Field><Field label="Department"><Input readOnly value={resource?.department??'Unallocated'}/></Field></>:<>
             <SelectField label="Branch" required value={branch?.name ?? ""} options={branches.map(b => b.name)}
               change={name => update('branch')(branches.find(b => b.name === name)?.id ?? '')}/>
-            {canAllocate&&departmentOptions.length>0&&<SelectField label="Department" value={departmentOptions.find(d=>d.id===form.department)?.name??'Unallocated'} options={['Unallocated',...departmentOptions.map(d=>d.name)]} change={v=>update('department')(departmentOptions.find(d=>d.name===v)?.id??'')}/>}
+            {canAllocate&&departmentOptions.length>0&&<SelectField label="Department" value={departmentOptions.find(d=>d.id===form.department)?.name??'Unallocated'} options={['Unallocated',...departmentOptions.map(d=>d.name)]} change={v=>update('department')(departmentOptions.find(d=>d.name===v)?.id??'')}/>}</>}
             <Field label="Storage / location">{field('location', 'e.g. IT Storage — Shelf A')}</Field>
             <Field label="Serial number">{field('serial', 'Manufacturer serial')}</Field>
             <Field label="Warranty end date">{field('warranty', '', 'date')}</Field>

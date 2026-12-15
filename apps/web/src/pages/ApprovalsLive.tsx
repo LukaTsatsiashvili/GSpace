@@ -7,20 +7,21 @@ import { useToast } from '../components/toast';
 import { useAuth } from '../auth/AuthGate';
 import { approvalsApi, exportApprovalCsv, approvalImageUrl,type ApprovalImageInput,type ApprovalImage,
   type ApprovalField, type ApprovalLookups, type ApprovalRequestRecord, type ApprovalStep,
-  type ApprovalSubmission, type ApprovalTypeInput, type ApprovalTypeRecord, type ApproverTarget } from './approvals-api';
+  type FulfillmentType, type ApprovalSubmission, type ApprovalTypeInput, type ApprovalTypeRecord, type ApproverTarget } from './approvals-api';
 import './approvals.css';
 import './approvals-live.css';
 
 type Tab = 'My requests / reviews' | 'All requests' | 'Request types';
 const tabs: Tab[] = ['My requests / reviews', 'All requests', 'Request types'];
 const statuses = ['All statuses', 'PENDING', 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED'];
+const fulfillmentTypes:FulfillmentType[] = ['UNCLASSIFIED','APPROVAL_ONLY','MANUAL_FULFILLMENT','RESOURCE_ASSIGNMENT','RESOURCE_TRANSFER','INVENTORY_FULFILLMENT','LICENSE_SUBSCRIPTION','MAINTENANCE'];
 const fieldTypes: ApprovalField['type'][] = ['text','number','date','select','multi_select','image'];
 function nice(value: string) { return value.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase()); }
 function showDate(value?: string | null) { return value ? new Date(value).toLocaleDateString() : '—'; }
 function money(value: string | null) { return value === null ? '—' : '₾ ' + Number(value).toLocaleString(); }
 function message(error: unknown) { return error instanceof Error ? error.message : 'Operation failed'; }
 function emptyType(): ApprovalTypeInput {
-  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fields: [],
+  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED', fields: [],
     steps: [{ mode: 'ANY', targets: [] }] };
 }
 function Modal({ title, description, children, close, footer, wide = false }: {
@@ -165,7 +166,7 @@ function TypeForm({ initial, lookups, close, saved }: {
   const toast = useToast();
   const [data, setData] = useState<ApprovalTypeInput>(() => initial ?
     { code: initial.code, name: initial.name, description: initial.description, active: initial.active,
-      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fields: initial.fields, steps: initial.steps } : emptyType());
+      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType, fields: initial.fields, steps: initial.steps } : emptyType());
   const [busy, setBusy] = useState(false);
   const choices = useMemo(() => [
     ...lookups.roles.map(r => ({ key: 'ROLE:' + r.id, title: 'Role · ' + r.name })),
@@ -188,6 +189,7 @@ function TypeForm({ initial, lookups, close, saved }: {
     if (!data.name.trim() || !/^[A-Z][A-Z0-9_]{1,31}$/.test(data.code)) {
       toast.error('Enter a name and a valid unique uppercase code (minimum 2 characters).'); return;
     }
+    if(!initial&&data.fulfillmentType==='UNCLASSIFIED'){toast.error('Choose a fulfillment type for the new workflow.');return;}
     if (data.steps.some(s => !s.targets.length) || !choices.length) {
       toast.error('Every level needs at least one valid reviewer or reviewer role.'); return;
     }
@@ -213,6 +215,8 @@ function TypeForm({ initial, lookups, close, saved }: {
         onChange={e => setData(old => ({ ...old, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') }))}/></FieldRow>
       <div className="ap-full"><FieldRow label="Description"><Textarea rows={2} value={data.description} maxLength={1000}
         onChange={e => setData(old => ({ ...old, description: e.target.value }))}/></FieldRow></div>
+      <div className="ap-full"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED'}))}/></FieldRow>
+      <p className="ap-live-notice">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p></div>
       <FieldRow label="Deadline (calendar days)"><NumberInput min={1} max={90} step={1} value={data.deadlineDays}
         onChange={e => setData(old => ({ ...old, deadlineDays: Number(e.target.value) }))}/></FieldRow>
       <label className="ap-live-option ap-live-toggle"><Checkbox checked={data.beneficiaryRequired}
@@ -292,7 +296,9 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
       </>)}
       {item.canResubmit && <Button variant="primary" onClick={() => setResubmitOpen(true)}>Edit & resubmit</Button>}
     </>}>
-    <div className="ap-live-summary"><div><span>Status</span><strong>{nice(item.status)}</strong></div>
+    <div className="ap-live-summary"><div><span>Approval status</span><strong>{nice(item.approvalStatus)}</strong></div>
+      <div><span>Fulfillment type</span><strong>{nice(item.fulfillmentType)}</strong></div>
+      <div><span>Fulfillment status</span><strong>{nice(item.fulfillmentStatus)}</strong></div>
       <div><span>Requester</span><strong>{item.requester}</strong></div>
       <div><span>Requested for</span><strong>{item.beneficiary ?? 'Branch / store'}</strong></div>
       <div><span>Branch</span><strong>{item.branch}</strong></div>
@@ -323,7 +329,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
         {e.comment && <p>{e.comment}</p>}</div>)}</div>
   </Modal>
   {resubmitOpen && <RequestForm previous={item} types={[{ id:item.typeId, code:item.typeCode, name:item.type,
-      description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,
+      description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,fulfillmentType:item.fulfillmentType,
       fields:item.fields,steps:item.steps,deadlineDays:3 }]}
       lookups={lookups}
       close={() => setResubmitOpen(false)} saved={async () => { close(); await refresh(); }}/>}
@@ -417,7 +423,7 @@ export default function ApprovalsLive({notificationTarget}:{notificationTarget?:
           <span className="ap-toolbar-fill"/><Button onClick={() => {setSearch('');setStatus('All statuses');setTypeFilter('All types');organizationFilter.reset();}}>Clear filters</Button>
         </div>
         <div className="ap-table-scroll"><table className="ap-table"><thead><tr><th>REQUEST</th><th>REQUESTER</th><th>TYPE</th>
-          <th>SUBMITTED / DUE</th><th>CURRENT STEP</th><th>STATUS</th><th/></tr></thead>
+          <th>SUBMITTED / DUE</th><th>CURRENT STEP</th><th>APPROVAL</th><th>FULFILLMENT</th><th/></tr></thead>
           <tbody>{visible.map(r => <tr key={r.id} role="button" tabIndex={0}
             onClick={() => setDetails(r)} onKeyDown={e => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault();setDetails(r);}}}>
             <td><strong>{r.title}</strong><small>{r.code} · {money(r.amount)}</small></td>
@@ -428,6 +434,7 @@ export default function ApprovalsLive({notificationTarget}:{notificationTarget?:
             <td><strong>Step {Math.min(r.currentStep+1,r.totalSteps)} of {r.totalSteps}</strong>
               <small>Workflow v{r.version}</small></td>
             <td><Badge tone={r.status==='APPROVED'?'green':r.status==='PENDING'?'amber':'neutral'}>{nice(r.status)}</Badge></td>
+            <td><Badge tone={r.fulfillmentStatus==='COMPLETED'?'green':r.fulfillmentStatus==='REVIEW_REQUIRED'||r.fulfillmentStatus==='NOT_STARTED'?'amber':'neutral'}>{nice(r.fulfillmentStatus)}</Badge><small>{nice(r.fulfillmentType)}</small></td>
             <td className="ap-row-arrow"><ArrowLeftRight size={18}/></td>
           </tr>)}</tbody></table></div>
         {!visible.length && <div className="ap-no-results"><ClipboardList size={25}/><h3>{loading ? 'Loading requests...' : 'No requests found'}</h3>

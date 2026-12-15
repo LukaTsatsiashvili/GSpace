@@ -1,12 +1,11 @@
+import { openCustodyStates } from '../services/lifecycle-states.js';
 import { Prisma, type AssignmentItemStatus } from '@prisma/client';
 import { db } from '../db.js';
 
 // A newly issued asset is reserved immediately, but its recipient is still
 // awaiting confirmation. During a direct transfer, the previous recipient
 // remains accountable until the next employee accepts their handover.
-const openStates: AssignmentItemStatus[] = [
-  'PENDING', 'ACCEPTED', 'ISSUE_REPORTED', 'RETURN_REQUESTED', 'TRANSFER_PENDING'
-];
+
 
 const currentInclude = {
   assignment: { select: {
@@ -33,7 +32,7 @@ export async function currentCustodyByResource(resourceIds: string[]) {
   const result = new Map<string, ResourceCustody>();
   if (!resourceIds.length) return result;
   const items: CurrentItem[] = await db.assignmentItem.findMany({
-    where: { resourceId: { in: resourceIds }, status: { in: openStates } },
+    where: { resourceId: { in: resourceIds }, status: { in: openCustodyStates() } },
     include: currentInclude,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
   });

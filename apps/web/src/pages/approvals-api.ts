@@ -1,3 +1,5 @@
+export type FulfillmentType = 'UNCLASSIFIED' | 'APPROVAL_ONLY' | 'MANUAL_FULFILLMENT' | 'RESOURCE_ASSIGNMENT' | 'RESOURCE_TRANSFER' | 'INVENTORY_FULFILLMENT' | 'LICENSE_SUBSCRIPTION' | 'MAINTENANCE';
+export type FulfillmentStatus = 'AWAITING_APPROVAL' | 'NOT_APPLICABLE' | 'REVIEW_REQUIRED' | 'NOT_STARTED' | 'COMPLETED';
 export type ApprovalField = {
   key: string; label: string; type: 'text' | 'number' | 'date' | 'select' | 'multi_select' | 'image';
   required: boolean; options?: string[];
@@ -6,7 +8,7 @@ export type ApproverTarget = { kind: 'USER' | 'ROLE'; id: string };
 export type ApprovalStep = { mode: 'ANY' | 'ALL'; targets: ApproverTarget[] };
 export type ApprovalTypeRecord = {
   id: string; code: string; name: string; description: string; active: boolean; version: number;
-  fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean;
+  fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean; fulfillmentType:FulfillmentType;
 };
 export type ApprovalImage={id:string;fieldKey:string;filename:string;mimeType:string;byteSize:number};
 export type ApprovalImageInput={fieldKey:string;existingId:string}|{fieldKey:string;filename:string;mimeType:string;base64:string};
@@ -14,6 +16,7 @@ export const approvalImageUrl=(requestId:string,imageId:string)=>'/api/v1/approv
 export type ApprovalRequestRecord = {
   id: string; code: string; title: string; reason: string; amount: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED' | 'CANCELLED';
+  approvalStatus:ApprovalRequestRecord['status']; fulfillmentType:FulfillmentType; fulfillmentStatus:FulfillmentStatus;
   currentStep: number; totalSteps: number; steps: ApprovalStep[];
   values: Record<string, string | string[]>; fields: ApprovalField[];images?:ApprovalImage[];
   typeId: string; type: string; typeCode: string; version: number;

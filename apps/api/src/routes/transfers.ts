@@ -1,3 +1,4 @@
+import { openMaintenanceStates, openCustodyStates, openTransferStates } from '../services/lifecycle-states.js';
 import { departmentManager,departmentMatches,resourceDepartmentScope } from '../security/department-scope.js';
 import { canLoginUser,leadDepartments,leadAccessInclude,effectivePermissions } from '../security/organization-policy.js';
 import { Prisma, type Resource } from '@prisma/client';
@@ -18,9 +19,9 @@ const transferableConditions=['Excellent','Good','Fair','Poor'];
 const transferEligibility:Prisma.ResourceWhereInput={
  resourceType:'Physical Asset',status:'AVAILABLE',condition:{in:transferableConditions},
  assetCode:{not:''},name:{not:''},category:{not:''},
- maintenanceIncidents:{none:{status:{in:['Open','In progress','Resolved']}}},
- assignmentItems:{none:{status:{in:['PENDING','ACCEPTED','ISSUE_REPORTED','RETURN_REQUESTED','TRANSFER_PENDING']}}},
- transferItems:{none:{transfer:{status:{in:['Pending approval','Ready to dispatch','In transit','Awaiting receipt','Partially received','Issue reported']}}}}
+ maintenanceIncidents:{none:{status:{in:openMaintenanceStates()}}},
+ assignmentItems:{none:{status:{in:openCustodyStates()}}},
+ transferItems:{none:{transfer:{status:{in:openTransferStates()}}}}
 };
 const sameUnit=(v:{sourceId:string;destinationId:string;sourceDepartmentId:string|null;destinationDepartmentId:string|null}) =>
  v.sourceId===v.destinationId&&v.sourceDepartmentId===v.destinationDepartmentId;
@@ -119,7 +120,7 @@ router.post('/:key/action',run(async(req,res)=>{
   }
   check(row.items.every(i=>i.status==='PENDING'&&i.resource.status==='IN_TRANSFER'&&i.resource.branchId===row.sourceId&&i.resource.departmentId===row.sourceDepartmentId&&i.resource.resourceType==='Physical Asset'&&transferableConditions.includes(i.resource.condition)),'Reserved resources changed or require assessment before dispatch');
   check(!row.items.some(i=>i.resource.condition==='Poor')||row.reason.trim().length>=10,'Poor-condition transfer requires documented justification');
-  check(await t.maintenanceIncident.count({where:{resourceId:{in:row.items.map(i=>i.resourceId)},status:{in:['Open','In progress','Resolved']}}})===0,'A reserved resource has an open maintenance incident');
+  check(await t.maintenanceIncident.count({where:{resourceId:{in:row.items.map(i=>i.resourceId)},status:{in:openMaintenanceStates()}}})===0,'A reserved resource has an open maintenance incident');
  }
  await t.branchTransfer.update({where:{id:row.id},data:{status}});await event(t,a,row.id,v.action,v.notes);
  });res.json({ok:true});
