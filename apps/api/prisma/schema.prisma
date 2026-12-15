@@ -609,9 +609,13 @@ model InventoryMovement {
   recipientId String?
   recipientName String?
   reason String
+  originalIssueId String?
+  originalIssue InventoryMovement? @relation("InventoryIssueReturns", fields:[originalIssueId], references:[id], onDelete: Restrict)
+  returns InventoryMovement[] @relation("InventoryIssueReturns")
   createdAt DateTime @default(now())
   @@index([stockId, createdAt])
   @@index([createdAt])
+  @@index([originalIssueId])
 }
 
 model DigitalLicense {

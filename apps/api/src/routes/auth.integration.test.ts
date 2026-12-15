@@ -1467,6 +1467,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,unit:'5 roll'})).status,400);
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,unit:'roll!'})).status,400);
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,reason:''})).status,400);
+    assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,{...unitBody,unit:'box'})).status,409);
     assert.equal((await inventoryWrite(stockPath+'/unit',leadCookies,unitBody)).status,200);
     const correctedStock=await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}});
     assert.deepEqual([correctedStock.unit,correctedStock.onHand,correctedStock.minimum],['roll',25,70]);
@@ -1478,6 +1479,25 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(await db.inventoryMovement.count({where:{stockId:inventoryStockId,unit:'roll'}}),1);
     const oldUnitExport=await inventoryWrite('/export',both,{type:'history',ids:[ledger[0].id]});
     assert.equal(oldUnitExport.status,200);assert.match(await oldUnitExport.text(),/"rolls"/);
+
+    // Linked returns are new factual movements, never edits to the original issue.
+    const returnedIssue=ledger.find(x=>x.action==='ISSUE')!;
+    const returnPath=stockPath+'/returns';
+    const returnBody={originalIssueId:returnedIssue.id,quantity:10,expectedOnHand:26,expectedUnit:'roll',reason:'Usable stock physically returned',usable:true};
+    const returnableResponse=await fetch(base+'/api/v1/inventory'+stockPath+'/returnable-issues',{headers:{cookie:leadCookies}});
+    assert.equal(returnableResponse.status,200);
+    assert.ok((await returnableResponse.json() as {issues:{id:string}[]}).issues.some(x=>x.id===returnedIssue.id));
+    assert.equal((await inventoryWrite(returnPath,destinationCookies,returnBody)).status,404);
+    assert.equal((await inventoryWrite(returnPath,leadCookies,{...returnBody,usable:false})).status,400);
+    assert.equal((await inventoryWrite(returnPath,leadCookies,{...returnBody,quantity:31})).status,409);
+    assert.equal((await inventoryWrite(returnPath,leadCookies,returnBody)).status,201);
+    assert.equal((await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}})).onHand,36);
+    assert.equal((await db.inventoryMovement.findUniqueOrThrow({where:{id:returnedIssue.id}})).quantity,-30);
+    assert.equal((await inventoryWrite(returnPath,leadCookies,{...returnBody,expectedOnHand:36,quantity:21})).status,409);
+    const returnRace=await Promise.all([1,2].map(()=>inventoryWrite(returnPath,leadCookies,{...returnBody,expectedOnHand:36,quantity:20})));
+    assert.deepEqual(returnRace.map(r=>r.status).sort(),[201,409]);
+    assert.equal((await db.inventoryStock.findUniqueOrThrow({where:{id:inventoryStockId}})).onHand,56);
+    assert.equal(await db.inventoryMovement.count({where:{originalIssueId:returnedIssue.id,action:'RETURN'}}),2);
 
     // Digital licenses: authenticated persistence, scope, capacity, release and audit.
     const licenseWrite=(path:string,cookies:string,body:object)=>fetch(base+'/api/v1/licenses'+path,{method:'POST',headers:{cookie:cookies,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify(body)});
