@@ -1,3 +1,5 @@
+import { openMaintenanceStates, openCustodyStates, openTransferStates } from '../services/lifecycle-states.js';
+import { serializableWithRetry as withRetry } from '../services/transactions.js';
 import { readSettings } from '../security/system-settings.js';
 import { departmentManager,resourceDepartmentScope } from '../security/department-scope.js';
 import { Prisma, ResourceStatus } from '@prisma/client';
@@ -191,16 +193,6 @@ function handleError(err: unknown, res: Response) {
     fail(res, 409, 'DUPLICATE', 'A resource serial, code or category already exists'); return true;
   }
   return false;
-}
-async function withRetry<T>(callback: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await db.$transaction(callback, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); }
-    catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && attempt < 2) continue;
-      throw error;
-    }
-  }
-  throw Error('Transaction retries exhausted');
 }
 async function reserveIds(tx: Prisma.TransactionClient, count: number) {
   const seq = await tx.resourceCounter.update({
@@ -540,9 +532,9 @@ router.post('/:resourceId/lifecycle', allowEdit, run(async(req,res)=>{
       if(prior.status!==(v.action==='retire'?'AVAILABLE':'RETIRED'))throw Error('LIFECYCLE_LOCKED');
       if(v.action==='restore'&&(!prior.branch.active||(prior.departmentId&&(!prior.department?.active||prior.department.branchId!==prior.branchId))))throw Error('INVALID_BRANCH');
       const [custody,transfers,maintenance,schedules,licenses]=await Promise.all([
-        tx.assignmentItem.count({where:{resourceId:prior.id,status:{in:['PENDING','ACCEPTED','ISSUE_REPORTED','RETURN_REQUESTED','TRANSFER_PENDING']}}}),
-        tx.branchTransferItem.count({where:{resourceId:prior.id,transfer:{status:{in:['Pending approval','Ready to dispatch','In transit','Awaiting receipt','Partially received','Issue reported']}}}}),
-        tx.maintenanceIncident.count({where:{resourceId:prior.id,status:{in:['Open','In progress','Resolved']}}}),
+        tx.assignmentItem.count({where:{resourceId:prior.id,status:{in:openCustodyStates()}}}),
+        tx.branchTransferItem.count({where:{resourceId:prior.id,transfer:{status:{in:openTransferStates()}}}}),
+        tx.maintenanceIncident.count({where:{resourceId:prior.id,status:{in:openMaintenanceStates()}}}),
         tx.maintenanceSchedule.count({where:{resourceId:prior.id,active:true}}),
         tx.licenseSeat.count({where:{targetId:prior.id,releasedAt:null,license:{model:'Device-bound'}}})
       ]);
