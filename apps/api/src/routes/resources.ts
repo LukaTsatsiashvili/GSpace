@@ -541,7 +541,7 @@ router.post('/:resourceId/lifecycle', allowEdit, run(async(req,res)=>{
       if(v.action==='restore'&&(!prior.branch.active||(prior.departmentId&&(!prior.department?.active||prior.department.branchId!==prior.branchId))))throw Error('INVALID_BRANCH');
       const [custody,transfers,maintenance,schedules,licenses]=await Promise.all([
         tx.assignmentItem.count({where:{resourceId:prior.id,status:{in:['PENDING','ACCEPTED','ISSUE_REPORTED','RETURN_REQUESTED','TRANSFER_PENDING']}}}),
-        tx.branchTransferItem.count({where:{resourceId:prior.id,transfer:{status:{in:['Pending approval','Ready to dispatch','In transit','Awaiting receipt','Partially received','Issue reported']}}}}}),
+        tx.branchTransferItem.count({where:{resourceId:prior.id,transfer:{status:{in:['Pending approval','Ready to dispatch','In transit','Awaiting receipt','Partially received','Issue reported']}}}}),
         tx.maintenanceIncident.count({where:{resourceId:prior.id,status:{in:['Open','In progress','Resolved']}}}),
         tx.maintenanceSchedule.count({where:{resourceId:prior.id,active:true}}),
         tx.licenseSeat.count({where:{targetId:prior.id,releasedAt:null,license:{model:'Device-bound'}}})
