@@ -893,6 +893,25 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       name: 'Test Organization Branch', city: 'Tbilisi', managerId: null, active: true
     });
     assert.equal(reactivateBranch.status, 200);
+    // Employee location changes must not silently move outstanding custody.
+    const moverId=directoryRecord.userId;
+    const moveAccount=(body:object)=>fetch(base+'/api/v1/admin/users/'+moverId,{method:'PATCH',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify(body)});
+    const custodyIssue=await assignmentWrite('/',both,{recipientId:moverId,resourceIds:[incompleteResource.id],dueAt:null,notes:'Movement guard regression'});
+    assert.equal(custodyIssue.status,201);
+    const custodyAssignment=(await custodyIssue.json() as {id:string}).id;
+    const custodyItem=await db.assignmentItem.findFirstOrThrow({where:{assignmentId:custodyAssignment}});
+    assert.equal((await assignmentWrite('/'+custodyAssignment+'/receipt',both,{onBehalfOf:true,decisions:[{itemId:custodyItem.id,decision:'ACCEPT',notes:'Administrator witnessed handover'}]})).status,200);
+    const blockedMove=await moveAccount({branchId,departmentId:null});
+    assert.equal(blockedMove.status,409);assert.match(await blockedMove.text(),/open resource custody/);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:moverId}})).branchId,adminIdentity.branchId);
+    assert.equal((await moveAccount({active:false})).status,200);
+    assert.equal((await db.assignmentItem.findUniqueOrThrow({where:{id:custodyItem.id}})).status,'ACCEPTED');
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:incompleteResource.id}})).branchId,adminIdentity.branchId);
+    assert.equal((await assignmentWrite('/'+custodyAssignment+'/returns/request',both,{itemIds:[custodyItem.id]})).status,200);
+    assert.equal((await assignmentWrite('/'+custodyAssignment+'/returns/verify',both,{items:[{itemId:custodyItem.id,condition:'Excellent'}]})).status,200);
+    assert.equal((await moveAccount({branchId,departmentId:null})).status,200);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:moverId}})).active,false);
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:incompleteResource.id}})).branchId,adminIdentity.branchId);
 
     // The resource handover history API must respect the same branch boundary
     // as the resource register and must not leak another branch's personnel.
