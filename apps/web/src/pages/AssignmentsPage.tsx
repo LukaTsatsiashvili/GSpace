@@ -70,17 +70,19 @@ function CreateDialog({ lookups, close, done }: { lookups: Lookups; close: () =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selectedPerson = lookups.recipients.find(p => personOption(p) === recipient);
-  const available = lookups.availableAssets.filter(a => selectedPerson?.branchId === a.branchId);
+  const available = lookups.availableAssets.filter(a => selectedPerson?.branchId === a.branchId && selectedPerson?.departmentId===a.departmentId);
   const selected = available.filter(a => chosen.includes(a.id));
+  const poorSelected=selected.some(a=>a.condition==='Poor');
   function toggle(assetId: string) {
-    setChosen(current => current.includes(assetId) ? current.filter(x => x !== assetId) : [...current, assetId]);
+    setChosen(current => current.includes(assetId) ? current.filter(x => x !== assetId) : current.length<25?[...current, assetId]:current);
   }
   async function submit() {
     if (!selectedPerson || !chosen.length) { setError('Select a recipient and at least one available resource'); setReview(false); return; }
+    if(poorSelected&&notes.trim().length<10){setError('Explain why the Poor-condition resource can be issued (at least 10 characters).');setReview(false);return;}
     setBusy(true); setError('');
     try {
       const created = await assignmentsApi.issue({ recipientId: selectedPerson.id, resourceIds: chosen, dueAt: dueAt || null, notes });
-      done('Assignment ' + created.code + ' issued; the recipient can confirm each item.');
+      done('Assignment ' + created.code + ' issued; an authorized manager must record each physical handover.');
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
   return <Modal wide title={review ? 'Review new assignment' : 'Issue company resources'}
@@ -99,21 +101,22 @@ function CreateDialog({ lookups, close, done }: { lookups: Lookups; close: () =>
         <div><strong>{asset.name}</strong><small>{asset.assetCode} · {asset.condition}</small></div>
         <span className="as-needs-confirmation">Pending receipt</span></div>)}</div>
       {notes && <p className="as-review-notes">{notes}</p>}
-      <p className="as-review-disclaimer">Confirming creates real database records and reserves the selected assets. The recipient must acknowledge each one.</p>
+      <p className="as-review-disclaimer">Confirming creates real database records and reserves the selected assets. An independent authorized manager must record each physical handover.</p>
     </> : <>
       <Field title="Recipient"><Select label="Recipient" value={recipient || 'Select employee...'}
         options={['Select employee...', ...lookups.recipients.map(personOption)]}
         onChange={v => { setRecipient(v === 'Select employee...' ? '' : v); setChosen([]); setError(''); }}/></Field>
-      <section className="as-asset-picker"><div className="as-asset-title"><strong>Available resources in recipient branch</strong><Badge>{chosen.length} selected</Badge></div>
+      <section className="as-asset-picker"><div className="as-asset-title"><strong>Available resources in recipient organizational unit</strong><Badge>{chosen.length} selected</Badge></div>
         <div className="as-asset-list">{!selectedPerson && <p className="as-form-help">Choose an employee to list eligible resources.</p>}
-          {selectedPerson && !available.length && <p className="as-form-help">No available resources in this branch.</p>}
+          {selectedPerson && !available.length && <p className="as-form-help">No eligible resources in this organizational unit.</p>}
           {available.map(asset => <label className={'as-asset-choice ' + (chosen.includes(asset.id) ? 'chosen' : '')} key={asset.id}>
             <Checkbox checked={chosen.includes(asset.id)} onChange={() => toggle(asset.id)} aria-label={'Select ' + asset.name}/>
             <span className="as-choice-text"><strong>{asset.name}</strong><small>{asset.assetCode} · Condition: {asset.condition}</small></span><Box size={17}/></label>)}</div>
       </section>
       <section className="as-return-details"><h3>Return & handover details</h3>
         <Field title="Return due date (optional)"><Input type="date" value={dueAt} onChange={event => setDueAt(event.target.value)}/></Field>
-        <Field title="Handover notes"><Textarea rows={3} value={notes} placeholder="Optional comments"
+        {poorSelected&&<p className="as-receipt-hint">Poor-condition assets require a documented reason. Damaged assets cannot be issued before assessment.</p>}
+        <Field title={poorSelected?'Handover justification (required)':'Handover notes'}><Textarea rows={3} value={notes} placeholder={poorSelected?'Explain why the resource is safe and suitable':'Optional comments'}
           onChange={event => setNotes(event.target.value)}/></Field></section>
     </>}
     {error && <p className="as-form-error" role="alert">{error}</p>}
@@ -203,7 +206,9 @@ function WorkflowDialog({ action, assignment, lookups, close, done }: {
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const people = lookups.recipients.filter(p => p.branchId === assignment.branchId && p.id !== assignment.recipientId);
+  const selectedItems=availableItems.filter(item=>chosen.includes(item.itemId));
+  const poorTransfer=action==='transfer'&&selectedItems.some(item=>item.currentCondition==='Poor');
+  const people = lookups.recipients.filter(p => p.branchId === assignment.branchId && p.id !== assignment.recipientId && (action!=='transfer'||selectedItems.every(item=>item.departmentId===p.departmentId)));
   const selectedTarget = people.find(p => personOption(p) === target);
   const labels: Record<typeof action, string> = {
     request: 'Request return', verify: 'Verify returned resources',
@@ -212,7 +217,9 @@ function WorkflowDialog({ action, assignment, lookups, close, done }: {
   function toggle(id: string) { setChosen(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }
   async function submit() {
     if (action !== 'cancel' && !chosen.length) { setError('Select at least one resource'); return; }
-    if (action === 'transfer' && !selectedTarget) { setError('Choose the receiving employee'); return; }
+    if (action === 'transfer' && !selectedTarget) { setError('Choose the receiving employee in the same organizational unit'); return; }
+    if(action==='transfer'&&selectedItems.some(item=>item.currentCondition==='Damaged')){setError('Damaged resources require assessment before transfer.');return;}
+    if(poorTransfer&&notes.trim().length<10){setError('Explain the Poor-condition transfer (at least 10 characters).');return;}
     setBusy(true); setError('');
     try {
       if (action === 'request') await assignmentsApi.requestReturn(assignment.id, chosen);
@@ -235,7 +242,7 @@ function WorkflowDialog({ action, assignment, lookups, close, done }: {
       <Field title="Receiving employee"><Select label="Receiving employee" value={target || 'Select employee...'}
         options={['Select employee...', ...people.map(personOption)]} onChange={setTarget}/></Field>
       <div className="as-form-grid"><Field title="Return due date (optional)"><Input type="date" value={dueAt} onChange={e => setDueAt(e.target.value)}/></Field></div>
-      <Field title="Notes (optional)"><Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)}/></Field>
+      <Field title={poorTransfer?'Poor-condition justification (required)':'Notes (optional)'}><Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)}/></Field>
     </>}
     {action === 'cancel' ? <p className="as-receipt-hint">All unconfirmed items in this handover will be cancelled. This does not change the original custodian or free the resources.</p> :
       <section className="as-asset-picker"><div className="as-asset-title"><strong>Resources</strong><Badge>{chosen.length} selected</Badge></div>
@@ -256,7 +263,7 @@ function AssignmentDrawer({ assignment, lookups, userId, close, done }: {
   const [action, setAction] = useState<Action | null>(null);
   const toast = useToast();
   const canManage = lookups.canManage && (lookups.branches.some(x => x.id === assignment.branchId));
-  const canReceive = (canManage || assignment.recipientId === userId) && assignment.assets.some(item => item.receipt === 'PENDING');
+  const canReceive = canManage && assignment.recipientId !== userId && assignment.assets.some(item => item.receipt === 'PENDING');
   const canRequest = (canManage || assignment.recipientId === userId) &&
     assignment.assets.some(item => ['ACCEPTED', 'ISSUE_REPORTED'].includes(item.receipt));
   const canVerify = canManage && assignment.assets.some(item => item.receipt === 'RETURN_REQUESTED');
@@ -303,10 +310,11 @@ function AssignmentDrawer({ assignment, lookups, userId, close, done }: {
               <span className="as-timeline-other-note">Notes: {ev.details.note}</span>
             ) : null}
           </li>)}</ol></section>
+        {assignment.recipientId===userId&&assignment.assets.some(item=>item.receipt==='PENDING')&&<p className="as-receipt-hint">Another authorized manager must confirm your physical handover.</p>}
         <p className="as-detail-hint">Every custody action is recorded in the database. Returned assets become available only after manager verification.</p>
       </div>
       <footer className="as-drawer-footer as-actions-footer"><Button onClick={close}>Close</Button>
-        <div>{canReceive && <Button variant="primary" onClick={() => setAction('receipt')}>{assignment.recipientId === userId ? 'Review receipt' : 'Record handover'}</Button>}
+        <div>{canReceive && <Button variant="primary" onClick={() => setAction('receipt')}>Record handover</Button>}
           {canRequest && <Button onClick={() => setAction('request')}>Request return</Button>}
           {canVerify && <Button variant="primary" onClick={() => setAction('verify')}>Verify return</Button>}
           {canTransfer && <Button onClick={() => setAction('transfer')}>Transfer</Button>}

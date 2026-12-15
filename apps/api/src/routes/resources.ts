@@ -1,3 +1,5 @@
+import { openMaintenanceStates, openCustodyStates, openTransferStates } from '../services/lifecycle-states.js';
+import { serializableWithRetry as withRetry } from '../services/transactions.js';
 import { readSettings } from '../security/system-settings.js';
 import { departmentManager,resourceDepartmentScope } from '../security/department-scope.js';
 import { Prisma, ResourceStatus } from '@prisma/client';
@@ -29,7 +31,7 @@ const documentInput = z.object({
 }).strict();
 const input = z.object({
   name, category: name, branchId: uuid, departmentId:uuid.nullable().optional(), resourceType,
-  condition, status: z.enum(['AVAILABLE', 'RETIRED']).default('AVAILABLE'),
+  condition, status: z.nativeEnum(ResourceStatus).default('AVAILABLE'),
   location: z.string().trim().max(240).default(''),
   serialNumber: z.string().trim().max(120).nullable().default(null),
   description: z.string().trim().max(3000).default(''),
@@ -129,12 +131,12 @@ async function decodeDocuments(files: ResourceInput['documents']): Promise<Uploa
 }
 async function validate(
   tx: Prisma.TransactionClient, values: ResourceInput, actor: AuthPrincipal,
-  options: { allowMissingRequiredCustomFields?: boolean } = {}
+  options: { allowMissingRequiredCustomFields?: boolean; existingDepartmentId?: string | null } = {}
 ) {
   const branch = await tx.branch.findUnique({ where: { id: values.branchId } });
   if (!branch?.active) throw Error('INVALID_BRANCH');
   if (!canAccessBranch(actor.roleKey, actor.branchId, branch.id)) throw Error('INVALID_BRANCH');
-  if(values.departmentId&&(!isCentral(actor)||!await tx.department.findFirst({where:{id:values.departmentId,branchId:branch.id,active:true,branch:{kind:{in:['OFFICE','LEGACY']}}}})))throw Error('INVALID_DEPARTMENT');
+  if(values.departmentId&&((!isCentral(actor)&&values.departmentId!==options.existingDepartmentId)||!await tx.department.findFirst({where:{id:values.departmentId,branchId:branch.id,active:true,branch:{kind:{in:['OFFICE','LEGACY']}}}})))throw Error('INVALID_DEPARTMENT');
   const category = await tx.resourceCategory.findFirst({ where: { name: values.category, active: true } });
   if (!category) throw Error('INVALID_CATEGORY');
   const defs = z.array(fieldDefinition).max(20).safeParse(category.definitions);
@@ -177,7 +179,8 @@ function handleError(err: unknown, res: Response) {
     DOCUMENT_LIMIT: [409, 'A resource may hold at most 20 documents (20 MB combined)'],
     DOCUMENT_NOT_FOUND: [404, 'Document not found'],
     NOT_FOUND: [404, 'Resource not found'],
-    LIFECYCLE_LOCKED: [409, 'Assignment, transfer or maintenance status cannot be edited directly'],
+    LIFECYCLE_LOCKED: [409, 'Use the dedicated lifecycle, transfer or correction operation; ordinary edits cannot change protected fields'],
+    RETIREMENT_BLOCKED: [409, 'Reconcile open custody, transfers, maintenance, active schedules or device license allocations before changing lifecycle'],
     INVALID_STATE: [409, 'Only available or retired resources can be changed in this module'],
     IN_USE: [409, 'Only unused available or retired resources can be deleted'],
     INACTIVE_CATEGORY: [409, 'Category has existing assets and cannot be deactivated'],
@@ -190,16 +193,6 @@ function handleError(err: unknown, res: Response) {
     fail(res, 409, 'DUPLICATE', 'A resource serial, code or category already exists'); return true;
   }
   return false;
-}
-async function withRetry<T>(callback: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await db.$transaction(callback, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); }
-    catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && attempt < 2) continue;
-      throw error;
-    }
-  }
-  throw Error('Transaction retries exhausted');
 }
 async function reserveIds(tx: Prisma.TransactionClient, count: number) {
   const seq = await tx.resourceCounter.update({
@@ -461,6 +454,7 @@ router.post('/', allowCreate, run(async (req, res) => {
   try {
     const documents = await decodeDocuments(parsed.data.documents);
     const created = await withRetry(async tx => {
+      if(parsed.data.status!=='AVAILABLE')throw Error('LIFECYCLE_LOCKED');
       await validate(tx, parsed.data, actor);
       const [code] = await reserveIds(tx, 1);
       const record = await tx.resource.create({
@@ -486,21 +480,28 @@ router.patch('/:resourceId', allowEdit, run(async (req, res) => {
   const actor = principal(res);
   try {
     await withRetry(async tx => {
-      const prior = await tx.resource.findUnique({ where: { id: req.params.resourceId } });
+      const prior = await tx.resource.findFirst({ where: { id: req.params.resourceId,...resourceDepartmentScope(actor) } });
       if (!prior || !canAccessBranch(actor.roleKey, actor.branchId, prior.branchId)) throw Error('NOT_FOUND');
-      if (!([ResourceStatus.AVAILABLE, ResourceStatus.RETIRED] as ResourceStatus[]).includes(prior.status) || await tx.maintenanceIncident.count({where:{resourceId:prior.id,status:{in:['Open','In progress','Resolved']}}})) throw Error('LIFECYCLE_LOCKED');
-      if (!isCentral(actor) && parsed.data.branchId !== prior.branchId) throw Error('INVALID_BRANCH');
-      if(parsed.data.departmentId!==undefined&&!isCentral(actor))throw Error('INVALID_DEPARTMENT');
-      if(prior.branchId!==parsed.data.branchId&&parsed.data.departmentId===undefined)parsed.data.departmentId=null;
-      await validate(tx, { ...parsed.data, documents: [] }, actor);
-      // Editors without finance.edit must never erase or overwrite financial metadata.
-      const edits = createData({ ...parsed.data, documents: [] });
-      const data = actor.permissions.includes('finance.edit') ? edits : {
-        name: edits.name, category: edits.category, resourceType: edits.resourceType,
-        condition: edits.condition, status: edits.status, branchId: edits.branchId,departmentId:edits.departmentId,
-        location: edits.location, serialNumber: edits.serialNumber,
-        description: edits.description, warrantyEnd: edits.warrantyEnd,
-        customFields: edits.customFields
+      const v=parsed.data;
+      if(prior.status==='RETIRED'||v.status!==prior.status||v.branchId!==prior.branchId||
+        (v.departmentId!==undefined&&v.departmentId!==prior.departmentId)||v.condition!==prior.condition||
+        v.resourceType!==prior.resourceType)throw Error('LIFECYCLE_LOCKED');
+      if(prior.status==='IN_TRANSFER'&&v.serialNumber!==prior.serialNumber)throw Error('LIFECYCLE_LOCKED');
+      if(prior.status!=='AVAILABLE'&&v.location!==prior.location)throw Error('LIFECYCLE_LOCKED');
+      if(v.category!==prior.category&&(!isCentral(actor)||prior.status!=='AVAILABLE'))throw Error('LIFECYCLE_LOCKED');
+      await validate(tx, { ...v, documents: [] }, actor, {
+        existingDepartmentId:prior.departmentId,allowMissingRequiredCustomFields:v.category===prior.category
+      });
+      // Preserve historical custom field values that are no longer in the current form.
+      const previousFields=prior.customFields && typeof prior.customFields==='object'&&!Array.isArray(prior.customFields)?prior.customFields:{};
+      const data:Prisma.ResourceUncheckedUpdateInput={
+        name:v.name,category:v.category,location:v.location,serialNumber:v.serialNumber,
+        description:v.description,warrantyEnd:validDate(v.warrantyEnd),
+        customFields:{...previousFields,...v.customFields},
+        ...(actor.permissions.includes('finance.edit')?{
+          purchaseDate:validDate(v.purchaseDate),purchasePrice:asMoney(v.purchasePrice),currency:v.currency,
+          supplier:v.supplier,usefulLifeMonths:v.usefulLifeMonths,residualValue:asMoney(v.residualValue)
+        }:{})
       };
       const after = await tx.resource.update({ where: { id: prior.id }, data });
       await event(tx, actor, after, 'UPDATED', auditResource(prior));
@@ -513,6 +514,41 @@ router.patch('/:resourceId', allowEdit, run(async (req, res) => {
   } catch (err) { if (!handleError(err, res)) throw err; }
 }));
 
+ 
+// Lifecycle changes are explicit, auditable operations, never ordinary form edits.
+router.post('/:resourceId/lifecycle', allowEdit, run(async(req,res)=>{
+  const actor=principal(res);
+  if(!isCentral(actor)){fail(res,403,'FORBIDDEN','Only authorized central administrators can change resource lifecycle');return;}
+  const parsed=z.discriminatedUnion('action',[
+    z.object({action:z.literal('retire'),reason:z.string().trim().min(10).max(1000)}).strict(),
+    z.object({action:z.literal('restore'),reason:z.string().trim().min(10).max(1000),condition}).strict()
+  ]).safeParse(req.body);
+  if(!parsed.success){fail(res,400,'INVALID_INPUT','Supply a reason of at least 10 characters and condition when restoring');return;}
+  const v=parsed.data;
+  try {
+    await withRetry(async tx=>{
+      const prior=await tx.resource.findUnique({where:{id:req.params.resourceId},include:{branch:true,department:true}});
+      if(!prior)throw Error('NOT_FOUND');
+      if(prior.status!==(v.action==='retire'?'AVAILABLE':'RETIRED'))throw Error('LIFECYCLE_LOCKED');
+      if(v.action==='restore'&&(!prior.branch.active||(prior.departmentId&&(!prior.department?.active||prior.department.branchId!==prior.branchId))))throw Error('INVALID_BRANCH');
+      const [custody,transfers,maintenance,schedules,licenses]=await Promise.all([
+        tx.assignmentItem.count({where:{resourceId:prior.id,status:{in:openCustodyStates()}}}),
+        tx.branchTransferItem.count({where:{resourceId:prior.id,transfer:{status:{in:openTransferStates()}}}}),
+        tx.maintenanceIncident.count({where:{resourceId:prior.id,status:{in:openMaintenanceStates()}}}),
+        tx.maintenanceSchedule.count({where:{resourceId:prior.id,active:true}}),
+        tx.licenseSeat.count({where:{targetId:prior.id,releasedAt:null,license:{model:'Device-bound'}}})
+      ]);
+      if(custody||transfers||maintenance||schedules||licenses)throw Error('RETIREMENT_BLOCKED');
+      const after=await tx.resource.update({where:{id:prior.id},data:v.action==='retire'?{status:'RETIRED'}:{status:'AVAILABLE',condition:v.condition}});
+      const action=v.action==='retire'?'RETIRED':'RESTORED';
+      await tx.resourceAuditEvent.create({data:{resourceId:prior.id,assetCode:prior.assetCode,action,actorId:actor.userId,actorName:actor.fullName,before:auditResource(prior),after:{...auditResource(after),reason:v.reason}}});
+      await tx.securityAuditEvent.create({data:{action:'RESOURCE_'+action,success:true,actorUserId:actor.userId,details:JSON.stringify({id:prior.id,assetCode:prior.assetCode,reason:v.reason,before:prior.status,after:after.status})}});
+    });
+    res.json({ok:true});
+  }catch(err){if(!handleError(err,res))throw err;}
+}));
+
+
 
 router.post('/bulk', allowCreate, run(async (req, res) => {
   const parsed = z.object({
@@ -524,6 +560,7 @@ router.post('/bulk', allowCreate, run(async (req, res) => {
   try {
     const result = await withRetry(async tx => {
       const values = { ...parsed.data.template, serialNumber: null, documents: [] };
+      if(values.status!=='AVAILABLE')throw Error('LIFECYCLE_LOCKED');
       await validate(tx, values, actor, { allowMissingRequiredCustomFields: true });
       const codes = await reserveIds(tx, parsed.data.quantity);
       const records = codes.map(assetCode => ({ ...createData(values), assetCode }));

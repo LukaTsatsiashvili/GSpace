@@ -1,3 +1,4 @@
+import { openCustodyStates, openApprovalStates, openTransferStates, openMaintenanceStates } from '../services/lifecycle-states.js';
 import type { Prisma } from '@prisma/client';
 
 // Use authoritative records rather than notification or dashboard projections.
@@ -22,12 +23,12 @@ export async function organizationClosureBlockers(tx: Prisma.TransactionClient, 
     branchId ? tx.department.count({ where: { branchId, active: true } }) : Promise.resolve(0),
     tx.inventoryStock.count({ where: { location: scope, onHand: { gt: 0 } } }),
     tx.assignmentItem.count({ where: {
-      status: { in: ['PENDING', 'ACCEPTED', 'ISSUE_REPORTED', 'RETURN_REQUESTED', 'TRANSFER_PENDING'] },
+      status: { in: openCustodyStates() },
       OR: [{ resource: scope }, { assignment: { recipient: scope } }, ...(branchId ? [{ assignment: { branchId } }] : [])]
     } }),
-    tx.branchTransfer.count({ where: { ...transferScope, status: { in: ['Pending approval', 'Ready to dispatch', 'In transit', 'Awaiting receipt', 'Partially received', 'Issue reported'] } } }),
-    tx.approvalRequest.count({ where: { ...approvalScope, status: { in: ['PENDING', 'CHANGES_REQUESTED'] } } }),
-    tx.maintenanceIncident.count({ where: { OR: [incidentOrigin, { resource: scope }], status: { in: ['Open', 'In progress', 'Resolved'] } } }),
+    tx.branchTransfer.count({ where: { ...transferScope, status: { in: openTransferStates() } } }),
+    tx.approvalRequest.count({ where: { ...approvalScope, status: { in: openApprovalStates() } } }),
+    tx.maintenanceIncident.count({ where: { OR: [incidentOrigin, { resource: scope }], status: { in: openMaintenanceStates() } } }),
     tx.digitalLicense.count({ where: { OR: [scope, { owner: scope }] } }),
     targetIds.length ? tx.licenseSeat.count({ where: { targetId: { in: targetIds }, releasedAt: null } }) : Promise.resolve(0)
   ]);
