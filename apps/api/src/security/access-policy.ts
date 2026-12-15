@@ -54,8 +54,10 @@ const roleDefinitions: { key: string; name: string; description: string; permiss
 /** Initialize a new catalog; preserve existing grants except the immutable System Administrator. */
 export async function seedAccessPolicy(prisma: PrismaClient) {
   await prisma.$transaction(async tx => {
-  // The Department Lead migration creates an empty placeholder on fresh databases.
-  const freshCatalog = (await tx.permission.count()) === 0;
+  // Earlier migrations seed a partial permission catalog and the Department Lead role.
+  // Initialize their defaults only before the first administrator/user exists.
+  const freshCatalog = (await tx.user.count()) === 0 &&
+    !(await tx.role.findUnique({ where: { key: 'SYSTEM_ADMIN' }, select: { id: true } }));
   for (const [key, description] of Object.entries(PERMISSIONS)) {
     await tx.permission.upsert({ where: { key }, update: { description }, create: { key, description } });
   }
