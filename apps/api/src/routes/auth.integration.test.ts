@@ -213,7 +213,35 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(forbiddenStoreUser.status,403);
     const storeEmployeeRole=await db.role.findUniqueOrThrow({where:{key:'EMPLOYEE'}});
     const storeEmployee=await fetch(base+'/api/v1/admin/users',{method:'POST',headers:{cookie:both,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({name:'Store Employee Test',email:'store-employee-test@example.test',roleId:storeEmployeeRole.id,branchId:retailStoreId,departmentId:null,active:true})});
-    assert.equal(storeEmployee.status,201);assert.equal((await storeEmployee.json() as {activationPath:string|null}).activationPath,null);
+    assert.equal(storeEmployee.status,201);
+    const storeEmployeeData=await storeEmployee.json() as {userId:string;activationPath:string|null};
+    assert.equal(storeEmployeeData.activationPath,null);
+    const appointedRole=await db.role.findUniqueOrThrow({where:{key:'BRANCH_MANAGER'}});
+    const directManager=await fetch(base+'/api/v1/admin/users',{method:'POST',headers:roleHeaders,body:JSON.stringify({name:'Forbidden direct manager',email:'direct-manager@example.test',roleId:appointedRole.id,branchId:retailStoreId,departmentId:null,active:true})});
+    assert.equal(directManager.status,403);
+    assert.equal((await fetch(base+'/api/v1/admin/users/'+storeEmployeeData.userId,{method:'PATCH',headers:roleHeaders,body:JSON.stringify({roleId:appointedRole.id})})).status,403);
+    const appoint=(managerId:string|null)=>fetch(base+'/api/v1/admin/organization/branches/'+retailStoreId,{method:'PATCH',headers:roleHeaders,body:JSON.stringify({name:'Integration Store',city:'Tbilisi',kind:'STORE',businessUnitId:retailUnitId,brandId:retailBrandId,managerId,active:true})});
+    assert.equal((await appoint(storeEmployeeData.userId)).status,200);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:storeEmployeeData.userId},include:{role:true}})).role.key,'BRANCH_MANAGER');
+    const appointedPassword='Appointment regression password 2026';
+    const issueManagerLink=()=>fetch(base+'/api/v1/admin/users/'+storeEmployeeData.userId+'/reset-password',{method:'POST',headers:roleHeaders,body:JSON.stringify({reason:'Official store manager appointment'})});
+    const managerLink=await issueManagerLink();assert.equal(managerLink.status,200);
+    const managerToken=decodeURIComponent((await managerLink.json() as {activationPath:string}).activationPath.split('#activate=')[1]);
+    const activateManager=(token:string)=>fetch(base+'/api/v1/auth/activate',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({token,password:appointedPassword})});
+    assert.equal((await activateManager(managerToken)).status,204);
+    const loginAppointed=()=>fetch(base+'/api/v1/auth/login',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({email:'store-employee-test@example.test',password:appointedPassword})});
+    const appointedLogin=await loginAppointed();assert.equal(appointedLogin.status,200);
+    const appointedCookie=csrfCookie+'; '+appointedLogin.headers.get('set-cookie')?.split(';')[0];
+    assert.equal((await appoint(null)).status,200);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:storeEmployeeData.userId},include:{role:true}})).role.key,'EMPLOYEE');
+    assert.equal((await fetch(base+'/api/v1/auth/me',{headers:{cookie:appointedCookie}})).status,401);
+    assert.equal((await loginAppointed()).status,401);
+    assert.equal((await appoint(storeEmployeeData.userId)).status,200);
+    assert.equal((await loginAppointed()).status,401,'Reappointment must not revive old credentials');
+    const outstanding=await issueManagerLink();assert.equal(outstanding.status,200);
+    const pendingManagerToken=decodeURIComponent((await outstanding.json() as {activationPath:string}).activationPath.split('#activate=')[1]);
+    assert.equal((await appoint(null)).status,200);
+    assert.equal((await activateManager(pendingManagerToken)).status,400);
     const orgDirectory=await fetch(base+'/api/v1/organization',{headers:{cookie:both}});
     assert.equal(orgDirectory.status,200);assert.ok((await orgDirectory.json() as {branches:{id:string}[]}).branches.some(b=>b.id===retailStoreId));
     // Branch and department CRUD: actual database writes and cross-branch safeguards.
@@ -637,6 +665,10 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
         credential: { create: { passwordHash: await hashPassword(password) } }
       }
     });
+    // Existing legacy head-office appointment is retained until reclassification.
+    const unappointedLogin=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({email:scopedManager.email,password})});
+    assert.equal(unappointedLogin.status,401);
+    await db.branch.update({where:{id:scopedManager.branchId},data:{managerId:scopedManager.id}});
     const managerLogin = await fetch(base + '/api/v1/auth/login', {
       method: 'POST',
       headers: { cookie: csrfCookie, 'content-type': 'application/json', 'x-csrf-token': csrf.csrfToken },
@@ -846,7 +878,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const setManager = await orgWrite('/branches/' + headOfficeRecord.id, 'PATCH', {
       name: headOfficeRecord.name, city: headOfficeRecord.city, managerId: employee.id, active: true
     });
-    assert.equal(setManager.status, 200);
+    assert.equal(setManager.status, 400,'No new head-office branch manager appointment');
     const assignLead = await orgWrite('/departments', 'POST', {
       name: 'Employee Leadership Test', branchId: headOfficeRecord.id,
       leadUserId: null, active: true
@@ -900,7 +932,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       }, body: JSON.stringify({ branchId, departmentId: null })
     });
     assert.equal(transferEmployee.status, 200);
-    assert.equal((await db.branch.findUniqueOrThrow({ where: { id: headOfficeRecord.id } })).managerId, null);
+    assert.equal((await db.branch.findUniqueOrThrow({ where: { id: headOfficeRecord.id } })).managerId, scopedManager.id);
     assert.equal((await db.department.findUniqueOrThrow({ where: { id: leadDepartmentId } })).leadUserId, null);
     assert.ok((await db.securityAuditEvent.count({
       where: { action: 'ADMIN_ORGANIZATION_LEADERSHIP_CLEARED', targetUserId: employee.id }
@@ -918,8 +950,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     });
     assert.equal(employeeResetDenied.status, 403);
     const resetTarget = await db.user.create({ data: {
-      email: 'credential-reset-test@example.test', fullName: 'Reset Test Manager',
-      roleId: scopedRole.id, branchId: adminIdentity.branchId, active: true,
+      email: 'credential-reset-test@example.test', fullName: 'Reset Test Account',
+      roleId: createdRole.id, branchId: adminIdentity.branchId, active: true,
       credential: { create: { passwordHash: await hashPassword(password) } }
     } });
     const issueReset = await fetch(base + '/api/v1/admin/users/' + resetTarget.id + '/reset-password', {

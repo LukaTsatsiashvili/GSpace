@@ -96,10 +96,10 @@ function Form({ user, lookups, close, saved }: {
   const isSelf = user?.id === principalUser.id;
   const isProtected = user?.role.protected ?? false;
   const branches = lookups.branches;
-  const departments = lookups.departments.filter(d => d.branchId === form.branchId);
+  const departments = lookups.departments.filter(d => d.branchId === form.branchId && lookups.branches.find(b=>b.id===form.branchId)?.kind!=='STORE');
   const isStore=branches.find(b=>b.id===form.branchId)?.kind==='STORE';
-  const roleOptions = lookups.roles.filter(r => (!r.protected || user?.role.id === r.id)&&(r.key!=='DEPARTMENT_LEAD'||user?.role.id===r.id)&&(!isStore||['EMPLOYEE','BRANCH_MANAGER'].includes(r.key)));
-  const assignableRoles = isSelf || isProtected ? lookups.roles.filter(r => r.id === user?.role.id) : roleOptions;
+  const roleOptions = lookups.roles.filter(r => (!r.protected || user?.role.id === r.id)&&(!['DEPARTMENT_LEAD','BRANCH_MANAGER'].includes(r.key)||user?.role.id===r.id)&&(!isStore||['EMPLOYEE','BRANCH_MANAGER'].includes(r.key)));
+  const assignableRoles = isSelf || isProtected || user?.role.key==='BRANCH_MANAGER' ? lookups.roles.filter(r => r.id === user?.role.id) : roleOptions;
   const change = (key: keyof FormValues, value: string | boolean) => {
     setForm(old => ({ ...old, [key]: value, ...(key === 'branchId' ? { departmentId: '', ...(branches.find(b=>b.id===value)?.kind==='STORE'&&!lookups.roles.some(r=>r.id===old.roleId&&['EMPLOYEE','BRANCH_MANAGER'].includes(r.key))?{roleId:lookups.roles.find(r=>r.key==='EMPLOYEE')?.id??''}:{}) } : {}) }));
     setError('');
@@ -136,7 +136,7 @@ function Form({ user, lookups, close, saved }: {
     } finally { setPending(false); }
   }
   return <Modal title={review ? 'Review account details' : user ? 'Edit user account' : 'Create employee account'}
-    description={review ? 'Review the information before saving it in PostgreSQL.' : 'Assign one role and one primary branch.'}
+    description={review ? 'Review the information before saving it in PostgreSQL.' : 'Assign one role and one primary branch. Leadership roles come from Organization appointments.'}
     close={closeModal}
     footer={<>
       <Button onClick={review ? () => setReview(false) : close}>{review ? 'Back to edit' : 'Cancel'}</Button>
@@ -167,7 +167,7 @@ function Form({ user, lookups, close, saved }: {
         onChange={name => change('active', name === 'Active')}/></Field>
       <Field label="Phone"><Input aria-label="Phone" type="tel" placeholder="+995 ..." value={form.phone}
         onChange={e => change('phone', e.target.value)}/></Field>
-      <Field label="Access scope"><Input aria-label="Access scope" readOnly value="Assigned role + primary branch"/></Field>
+      <Field label="Access scope"><Input aria-label="Access scope" readOnly value={selectedRole?.key==='BRANCH_MANAGER'?'Official branch appointment':selectedRole?.key==='DEPARTMENT_LEAD'?'Official department appointment':'Assigned role + primary branch'}/></Field>
     </div>}
     <p className="am-info">{user
       ? 'Changes to role, branch, account status or email revoke active sessions. Every update is audited.'

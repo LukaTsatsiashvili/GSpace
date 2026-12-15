@@ -95,9 +95,10 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
   const [error, setError] = useState('');
   const branchOptions = organization.branches.filter(b => (b.active && b.kind!=='STORE') || b.id === department?.branchId);
   const chosenBranch = organization.branches.find(b => b.id === branchId);
+  const supportsManager=['STORE','WAREHOUSE','OTHER'].includes(branchKind);
   const employees = organization.users.filter(u =>
     u.branchId === (kind === 'branches' ? branch?.id : branchId) &&
-    (kind === 'departments' ? !!department && u.departmentId === department.id : branchKind !== 'STORE' || u.roleKey === 'BRANCH_MANAGER'));
+    (kind === 'departments' ? !!department && u.departmentId === department.id && u.roleKey!=='BRANCH_MANAGER' : ['EMPLOYEE','BRANCH_MANAGER'].includes(u.roleKey) && (supportsManager || (branchKind==='LEGACY'&&u.id===branch?.manager?.id))));
   const leaderOption = (person: Employee) => person.name + ' (' + person.email + ')';
   const choices = ['Unassigned', ...employees.map(leaderOption)];
   const chosenLeader = employees.find(u => u.id === leaderId);
@@ -124,6 +125,7 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
     if (kind === 'departments' && leaderId && !chosenLeader) {
       setError('Select an active member of this department or choose Unassigned.'); return;
     }
+    if(kind==='branches'&&leaderId&&(!active||!chosenLeader)){setError('Choose an eligible active manager or Unassigned.');return;}
     if(kind==='branches'&&branchKind!=='LEGACY'&&(!unitId||branchKind==='STORE'&&!brandId)){setError('Choose a business unit and a brand for stores.');return;}
     setError(''); setReview(true);
   }
@@ -186,9 +188,11 @@ function Editor({ kind, organization, selected, canManage, close, saved }: {
         <Field label="Location type"><Select label="Location type" value={branchKind} options={branch?.kind==='LEGACY'?kinds:kinds.filter(k=>k!=='LEGACY')} onChange={v=>{setBranchKind(v);setLeaderId('');}}/></Field>
         <Field label="Business unit"><Select label="Business unit" value={organization.businessUnits.find(g=>g.id===unitId)?.name??'Unassigned'} options={['Unassigned',...organization.businessUnits.filter(g=>g.active||g.id===unitId).map(g=>g.name)]} onChange={v=>setUnitId(organization.businessUnits.find(g=>g.name===v)?.id??'')}/></Field>
         <Field label="Brand"><Select label="Brand" value={organization.brands.find(g=>g.id===brandId)?.name??'Unassigned'} options={['Unassigned',...organization.brands.filter(g=>g.active||g.id===brandId).map(g=>g.name)]} onChange={v=>setBrandId(organization.brands.find(g=>g.name===v)?.id??'')}/></Field>
-        <Field label="Branch manager">{branch ? <Select label="Branch manager" value={chosenLeader ? leaderOption(chosenLeader) : 'Unassigned'}
-          options={choices} onChange={value => setLeaderId(employees.find(u => leaderOption(u) === value)?.id ?? '')}/> :
-          <Input readOnly value="Assign after creating the branch"/>}</Field>
+        <Field label="Branch manager">{branch && (supportsManager||branch.manager) ? <>
+          <Select label="Branch manager" value={chosenLeader ? leaderOption(chosenLeader) : leaderId ? 'Current manager is not eligible' : 'Unassigned'}
+          options={choices} onChange={value => setLeaderId(employees.find(u => leaderOption(u) === value)?.id ?? '')}/>
+          <small className="am-muted">Appointment grants the role. Issue an activation or reset link in Users after appointment; removal revokes access.</small></> :
+          <Input readOnly value={supportsManager?'Assign after creating the branch':'Department leads / central administration'}/>}</Field>
       </> : <>
         <Field label="Primary branch *"><Select label="Primary branch" value={chosenBranch?.name ?? ''}
           options={branchOptions.map(b => b.name)} onChange={changeBranch}/></Field>
