@@ -6,8 +6,9 @@ export type LicenseTab='All licenses'|'Renewals'|'Seat allocations'|'Expenses';
 export type Seat={id:string;targetId:string;targetName:string;assignedAt:string;releasedAt:string|null};
 export type LicenseRecord={id:string;code:string;name:string;vendor:string;edition:string;model:LicenseModel;assigned:number;total:number;amount:string;currency:Currency;billing:Billing;start:string;renewal:string|null;autoRenew:boolean;owner:string;ownerId:string;ownerNeedsReview:boolean;branchId:string;branch:string;departmentId:string|null;department:string|null;status:LicenseStatus;updated:string;activeScope:boolean;seats:Seat[]};
 export type Person={id:string;fullName:string;branchId:string;departmentId:string|null};
-export type Device={id:string;name:string;assetCode:string;branchId:string;departmentId:string|null};
-export type LicenseData={licenses:LicenseRecord[];branches:{id:string;name:string;code:string}[];departments:{id:string;name:string;branchId:string}[];people:Person[];devices:Device[];departmentLead:boolean;canExport:boolean};
+export type Device={id:string;name:string;assetCode:string;branchId:string;departmentId:string|null;canAllocate:boolean};
+export type LicenseOwner=Person & {global:boolean;departmentIds:string[]|null};
+export type LicenseData={licenses:LicenseRecord[];branches:{id:string;name:string;code:string}[];departments:{id:string;name:string;branchId:string}[];people:Person[];owners:LicenseOwner[];devices:Device[];departmentLead:boolean;canExport:boolean};
 export const licenseTabs:LicenseTab[]=['All licenses','Renewals','Seat allocations','Expenses'];
 export const billingOptions:Billing[]=['Monthly','Quarterly','Yearly','Custom','One-time'];
 export const currencyText=(amount:string|number,currency:string)=>new Intl.NumberFormat('en-US',{style:'currency',currency,maximumFractionDigits:2}).format(Number(amount));
@@ -20,7 +21,7 @@ export const licenseApi={
  list:async():Promise<LicenseData>=>(await request('/')).json(),
  create:async(body:object)=>(await request('/',body)).json(),
  settings:async(id:string,body:object)=>(await request('/'+id+'/settings',body)).json(),
- assign:async(id:string,targetId:string)=>(await request('/'+id+'/seats',{targetId})).json(),
- release:async(id:string,seatId:string,reason:string)=>(await request('/'+id+'/seats/'+seatId+'/release',{reason})).json(),
+ assign:async(id:string,targetId:string,purpose:string,reference:string,confirmed:boolean)=>(await request('/'+id+'/seats',{targetId,purpose,reference,confirmed})).json(),
+ release:async(id:string,seatId:string,reason:string,confirmed:boolean)=>(await request('/'+id+'/seats/'+seatId+'/release',{reason,confirmed})).json(),
  export:async(ids:string[])=>{const r=await request('/export',{ids});const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download='gspace-licenses.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 };
