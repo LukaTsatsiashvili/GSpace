@@ -931,8 +931,8 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     });
     assert.equal(employeeResetDenied.status, 403);
     const resetTarget = await db.user.create({ data: {
-      email: 'credential-reset-test@example.test', fullName: 'Reset Test Manager',
-      roleId: scopedRole.id, branchId: adminIdentity.branchId, active: true,
+      email: 'credential-reset-test@example.test', fullName: 'Reset Test Account',
+      roleId: createdRole.id, branchId: adminIdentity.branchId, active: true,
       credential: { create: { passwordHash: await hashPassword(password) } }
     } });
     const issueReset = await fetch(base + '/api/v1/admin/users/' + resetTarget.id + '/reset-password', {
