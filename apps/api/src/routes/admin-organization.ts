@@ -1,4 +1,4 @@
-import { syncDepartmentLeadRole } from '../security/organization-policy.js';
+import { syncDepartmentLeadRole, syncBranchManagerRole, supportsBranchManager } from '../security/organization-policy.js';
 import { organizationClosureBlockers } from '../security/organization-closure.js';
 import { Prisma } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -55,12 +55,12 @@ function writePermission(_req: Request, res: Response, next: NextFunction) {
 }
 async function validLeader(tx: Prisma.TransactionClient, userId: string | null, branchId: string) {
   if (!userId) return true;
-  const user = await tx.user.findUnique({ where: { id: userId }, select: { branchId: true, active: true } });
-  return !!user?.active && user.branchId === branchId;
+  const user = await tx.user.findUnique({ where: { id: userId }, select: { branchId: true, active: true, role:{select:{key:true,active:true}} } });
+  return !!user?.active && user.role.active && ['EMPLOYEE','BRANCH_MANAGER'].includes(user.role.key) && user.branchId === branchId;
 }
 async function validDepartmentLead(tx: Prisma.TransactionClient, userId: string | null, branchId: string, departmentId: string) {
   if (!userId) return true;
-  return !!await tx.user.findFirst({ where: { id: userId, active: true, branchId, departmentId }, select: { id: true } });
+  return !!await tx.user.findFirst({ where: { id: userId, active: true, branchId, departmentId, role:{active:true,key:{not:'BRANCH_MANAGER'}}, branch:{OR:[{kind:'OFFICE'},{kind:'LEGACY',code:'HEAD_OFFICE'}]} }, select: { id: true } });
 }
 async function nameUsed(tx: Prisma.TransactionClient, kind: 'branch' | 'department',
   value: string, branchId?: string, except?: string) {
@@ -122,7 +122,7 @@ async function validateClassification(tx:Prisma.TransactionClient, data:{kind?:s
   if(data.brandId&&!await tx.brand.findFirst({where:{id:data.brandId,active:true}}))throw Error('INVALID_CLASSIFICATION');
   if(data.kind==='STORE' && branchId){
     if(await tx.user.count({where:{branchId,role:{key:{notIn:['BRANCH_MANAGER','EMPLOYEE']}}}}))throw Error('STORE_ROLE_CONFLICT');
-    if(data.managerId&&!await tx.user.findFirst({where:{id:data.managerId,branchId,active:true,role:{key:'BRANCH_MANAGER'}}}))throw Error('INVALID_MANAGER');
+    if(data.managerId&&!await tx.user.findFirst({where:{id:data.managerId,branchId,active:true,role:{active:true,key:{in:['EMPLOYEE','BRANCH_MANAGER']}}}}))throw Error('INVALID_MANAGER');
   }
 }
 const groupFields=z.object({name,active:z.boolean()}).strict();
@@ -188,6 +188,9 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       if (await nameUsed(tx, 'branch', input.data.name, undefined, before.id)) throw Error('BRANCH_EXISTS');
       if(before.kind!=='LEGACY'&&input.data.kind==='LEGACY')throw Error('INVALID_CLASSIFICATION');
       await validateClassification(tx,{...before,...input.data},before.id);
+      const nextKind=input.data.kind??before.kind;
+      const legacyRetained=nextKind==='LEGACY'&&before.kind==='LEGACY'&&input.data.managerId===before.managerId;
+      if(input.data.managerId&&(!input.data.active||(!supportsBranchManager(nextKind)&&!legacyRetained)))throw Error('MANAGER_APPOINTMENT_UNAVAILABLE');
       if (!await validLeader(tx, input.data.managerId, before.id)) throw Error('INVALID_MANAGER');
       if (before.active && !input.data.active) {
         const blockers = await organizationClosureBlockers(tx,{branchId:before.id});
@@ -198,6 +201,10 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
            await tx.user.count({where:{branchId:before.id,active:true,departmentId:{not:null}}}))) throw Error('STORE_DEPARTMENTS');
       if(before.kind==='OFFICE'&&input.data.kind!==undefined&&input.data.kind!=='OFFICE'&&await tx.inventoryLocation.count({where:{branchId:before.id,departmentId:{not:null}}}))throw Error('BRANCH_IN_USE');
       await tx.branch.update({ where: { id: before.id }, data: input.data });
+      if(before.managerId!==input.data.managerId || nextKind!==before.kind || before.active!==input.data.active){
+        await syncBranchManagerRole(tx,before.managerId,principal(res).userId);
+        if(input.data.managerId!==before.managerId)await syncBranchManagerRole(tx,input.data.managerId,principal(res).userId);
+      }
       if(!input.data.active || (input.data.kind!==undefined&&input.data.kind!==before.kind)){
         await tx.accountInvitation.updateMany({where:{user:{branchId:before.id},usedAt:null},data:{usedAt:new Date()}});
         await tx.session.updateMany({where:{user:{branchId:before.id},revokedAt:null},data:{revokedAt:new Date()}});
@@ -219,7 +226,8 @@ router.patch('/organization/branches/:branchId', writePermission, run(async (req
       INVALID_CLASSIFICATION:[400,'Select a business unit and a brand for stores'],
       STORE_ROLE_CONFLICT:[409,'Move or change active non-manager login roles before classifying as a store'],
       BRANCH_EXISTS: [409, 'A branch with this name already exists'],
-      INVALID_MANAGER: [400, 'Manager must be an active employee of the same branch'],
+      INVALID_MANAGER: [400, 'Choose an active Employee or Branch Manager of this branch'],
+      MANAGER_APPOINTMENT_UNAVAILABLE: [400, 'New branch manager appointments are available only for active stores, warehouses and other locations. Clear the existing appointment before reclassifying.'],
       STORE_DEPARTMENTS: [409, 'Resolve active departments and their memberships before classifying this branch as a store'],
       BRANCH_IN_USE: [409, 'Reconcile users, departments, resources and inventory before disabling or reclassifying this branch']
     }, 'Duplicate branch name')) return;

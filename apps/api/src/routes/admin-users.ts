@@ -1,4 +1,4 @@
-import { canBelongToBranch,canLoginUser,leadDepartments,leadAccessInclude,syncDepartmentLeadRole } from '../security/organization-policy.js';
+import { canBelongToBranch,canLoginUser,leadDepartments,leadAccessInclude,syncDepartmentLeadRole,syncBranchManagerRole } from '../security/organization-policy.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { Prisma, type Role } from '@prisma/client';
 import { z } from 'zod';
@@ -134,7 +134,7 @@ router.post('/users', asyncRoute(async (req, res) => {
     failure(res, 403, 'FORBIDDEN', 'Cannot create users in another branch'); return;
   }
   const targetRole = await assignableRole(input.roleId, actor);
-  if (!targetRole || targetRole.key==='DEPARTMENT_LEAD' || !await validOrganization(input.branchId, input.departmentId,targetRole.key)) {
+  if (!targetRole || ['BRANCH_MANAGER','DEPARTMENT_LEAD'].includes(targetRole.key) || !await validOrganization(input.branchId, input.departmentId,targetRole.key)) {
     failure(res, 403, 'INVALID_MEMBERSHIP', 'Role, branch or department is unavailable'); return;
   }
   try {
@@ -177,6 +177,9 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
     failure(res, 403, 'FORBIDDEN', 'Cannot move users to another branch'); return;
   }
   const nextRole=await assignableRole(roleId,actor);
+  if (nextRole && nextRole.key!==target.role.key && (nextRole.key==='BRANCH_MANAGER'||target.role.key==='BRANCH_MANAGER')) {
+    failure(res,403,'APPOINTMENT_REQUIRED','Branch Manager roles are managed through Organization appointments'); return;
+  }
   if (!nextRole || (nextRole.key==='DEPARTMENT_LEAD' && target.role.key!=='DEPARTMENT_LEAD') || !await validOrganization(branchId, departmentId,nextRole.key)) {
     failure(res, 403, 'INVALID_MEMBERSHIP', 'Role, branch or department is unavailable'); return;
   }
@@ -236,6 +239,7 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
           details: JSON.stringify({ reason: 'DEPARTMENT_CHANGED', departments: cleared.count, branches: 0 })
         } });
       }
+      await syncBranchManagerRole(tx,current.id,actor.userId);
       await syncDepartmentLeadRole(tx,current.id,actor.userId);
       if(current.role.key==='DEPARTMENT_LEAD'&&nextRole.key==='EMPLOYEE'){
         await tx.accountInvitation.updateMany({where:{userId:current.id,usedAt:null},data:{usedAt:new Date()}});
@@ -246,11 +250,12 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
         await tx.accountInvitation.updateMany({where:{userId:current.id,usedAt:null},data:{usedAt:new Date()}});
         await tx.session.updateMany({ where: { userId: current.id, revokedAt: null }, data: { revokedAt: new Date() } });
       }
+      const savedUser=await tx.user.findUniqueOrThrow({where:{id:current.id},select:{roleId:true}});
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_USER_UPDATED', success: true, actorUserId: actor.userId, targetUserId: current.id,
         details: JSON.stringify({
           before: { roleId: current.roleId, branchId: current.branchId, active: current.active },
-          after: { roleId, branchId, active: input.active ?? current.active }
+          after: { roleId:savedUser.roleId, branchId, active: input.active ?? current.active }
         })
       } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
