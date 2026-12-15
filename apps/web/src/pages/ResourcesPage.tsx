@@ -5,7 +5,7 @@ import {
   ArrowDownToLine, ArrowLeftRight, Boxes, Check, ClipboardList, Grid2X2, Wrench, Users, Box,
   List, Monitor, Package, Plus, Smartphone, Laptop, Printer, Router, X, Settings2, Trash2
 } from 'lucide-react';
-import { Button, Card, PageHeader, Select, SearchInput } from '../components/ui';
+import { Button, Card, PageHeader, Select, SearchInput, Textarea } from '../components/ui';
 import { useAuth } from '../auth/AuthGate';
 import { useToast } from '../components/toast';
 import NewResourceDialog from './NewResourceDialog';
@@ -15,7 +15,7 @@ import BulkResourceDialog from './BulkResourceDialog';
 import ResourceCategoriesDialog from './ResourceCategoriesDialog';
 import {
   resourceApi, exportResourceCsv, type ResourceRecord, type ResourceStatus,
-  type ResourceSummary, type Category, type Branch, type ResourceDepartment, type AuditEntry
+  type ResourceSummary, type ResourceCondition, type Category, type Branch, type ResourceDepartment, type AuditEntry
 } from './resource-api';
 import './resources.css';
 
@@ -68,11 +68,12 @@ function auditFileLabel(entry: AuditEntry): string | null {
   return typeof data?.filename === 'string' ? data.filename : null;
 }
 function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdit, onRemoved,
-  onDocumentsChange }: {
+  onDocumentsChange, onLifecycleChanged }: {
   resource: ResourceRecord; categories: Category[];
   close: () => void; canEdit: boolean; canDelete: boolean;
   onEdit: () => void; onRemoved: () => void;
-  onDocumentsChange: (resource: ResourceRecord) => void
+  onDocumentsChange: (resource: ResourceRecord) => void;
+  onLifecycleChanged: (message:string)=>void
 }) {
   const [tab, setTab] = useState<Tab>('Overview');
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -81,7 +82,17 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const Icon = iconFor(resource.category);
-  const editable = resource.status === 'AVAILABLE' || resource.status === 'RETIRED';
+  const editable = resource.status !== 'RETIRED';
+  const lifecycleEligible=resource.status==='AVAILABLE'||resource.status==='RETIRED';
+  const [lifecycle,setLifecycle]=useState(false);
+  const [reason,setReason]=useState('');
+  const [restoreCondition,setRestoreCondition]=useState<ResourceCondition>(resource.condition);
+  async function changeLifecycle(){
+    if(busy||reason.trim().length<10)return;
+    setBusy(true);setError('');
+    try{await resourceApi.lifecycle(resource.id,resource.status==='RETIRED'?{action:'restore',reason:reason.trim(),condition:restoreCondition}:{action:'retire',reason:reason.trim()});onLifecycleChanged(resource.assetCode+(resource.status==='RETIRED'?' restored.':' retired.'));}
+    catch(err){setError(err instanceof Error?err.message:'Lifecycle update failed.');}finally{setBusy(false);}
+  }
   const definitions = categories.find(category => category.name === resource.category)?.definitions ?? [];
   const missingRequired = definitions.filter(field => field.required && !resource.customFields?.[field.key]?.trim());
   const customItems = [
@@ -97,12 +108,12 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy && !document.querySelector('.ui-select-options') &&
         !document.querySelector('.rd-document-confirm-shade')) {
-        if (confirmDelete) setConfirmDelete(false); else close();
+        if (confirmDelete) setConfirmDelete(false); else if(lifecycle)setLifecycle(false);else close();
       }
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [close, busy, confirmDelete]);
+  }, [close, busy, confirmDelete,lifecycle]);
   useEffect(() => {
     if (tab !== 'Audit timeline') return;
     let alive = true;
@@ -207,13 +218,19 @@ function ResourceDrawer({ resource, categories, close, canEdit, canDelete, onEdi
       <div className="rs-drawer-footer">
         <Button onClick={close}>Close</Button>
         <div className="rs-drawer-actions">
-          {canDelete && editable && <Button icon={<Trash2 size={15}/>}
+          {canDelete && lifecycleEligible && <Button icon={<Trash2 size={15}/>}
             onClick={() => setConfirmDelete(true)}>Delete unused</Button>}
+          {canDelete&&lifecycleEligible&&<Button onClick={()=>{setReason('');setError('');setLifecycle(true);}}>{resource.status==='RETIRED'?'Restore':'Retire resource'}</Button>}
           <Button variant="primary" disabled={!canEdit || !editable} onClick={onEdit}>
             Edit resource
           </Button>
         </div>
       </div>
+      {lifecycle&&<div className="rs-drawer-inline-overlay" onMouseDown={()=>{if(!busy)setLifecycle(false);}}><div className="rs-edit-notice" role="dialog" aria-modal="true" aria-label="Confirm lifecycle change" onMouseDown={e=>e.stopPropagation()}>
+        <h3>{resource.status==='RETIRED'?'Restore resource?':'Retire resource?'}</h3><p>{resource.assetCode} · History is preserved. Open responsibilities must be resolved first.</p>
+        <Textarea aria-label="Reason" placeholder="Reason (at least 10 characters)" rows={3} value={reason} onChange={e=>setReason(e.target.value)} maxLength={1000}/>
+        {resource.status==='RETIRED'&&<Select label="Condition" value={restoreCondition} options={['Excellent','Good','Fair','Poor','Damaged']} onChange={v=>setRestoreCondition(v as ResourceCondition)}/>}
+        {error&&<p className="rs-error" role="alert">{error}</p>}<div className="rs-confirm-actions"><Button disabled={busy} onClick={()=>setLifecycle(false)}>Cancel</Button><Button variant="primary" disabled={busy||reason.trim().length<10} onClick={()=>void changeLifecycle()}>{busy?'Saving...':'Confirm'}</Button></div></div></div>}
       {confirmDelete && <div className="rs-drawer-inline-overlay" onMouseDown={() => { if (!busy) setConfirmDelete(false); }}>
         <div className="rs-edit-notice" role="alertdialog" aria-modal="true" aria-label="Confirm resource deletion"
           onMouseDown={e => e.stopPropagation()}>
@@ -379,6 +396,7 @@ export default function ResourcesPage({notificationTarget}:{notificationTarget?:
       canEdit={canEdit} canDelete={canDelete}
       onEdit={() => { setEditing(selected); setSelected(null); }}
       onRemoved={() => saved(selected.assetCode + ' deleted.')}
+      onLifecycleChanged={saved}
       onDocumentsChange={updated => {
         setSelected(updated);
         setResources(records => records.map(record => record.id === updated.id ? updated : record));
