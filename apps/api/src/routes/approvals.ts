@@ -1,3 +1,4 @@
+import { serializableWithRetry as serializable } from '../services/transactions.js';
 import { Prisma, ApprovalRequestStatus, ApprovalReviewStatus } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -105,16 +106,6 @@ function error(res: Response, e: unknown) {
     return true;
   }
   return false;
-}
-async function serializable<T>(job: (tx: Prisma.TransactionClient) => Promise<T>) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await db.$transaction(job, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); }
-    catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2034' && attempt < 2) continue;
-      throw e;
-    }
-  }
-  throw Error('INVALID_STATE');
 }
 function configFields(json: Prisma.JsonValue): Field[] { return z.array(field).parse(json); }
 function configSteps(json: Prisma.JsonValue): Step[] { return z.array(step).parse(json); }

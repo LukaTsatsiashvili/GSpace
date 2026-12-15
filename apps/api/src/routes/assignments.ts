@@ -1,3 +1,5 @@
+import { openMaintenanceStates, openCustodyStates, openTransferStates } from '../services/lifecycle-states.js';
+import { serializableWithRetry as serializable } from '../services/transactions.js';
 import { departmentManager,departmentMatches,memberScope,resourceDepartmentScope,assignmentDepartmentScope,canManageDepartmentAssignment } from '../security/department-scope.js';
 import { AssignmentItemStatus, AssignmentKind, Prisma, ResourceStatus } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -37,9 +39,9 @@ const transferInput = itemIdsInput.extend({ recipientId: id, notes, dueAt: date 
 const issuableConditions=['Excellent','Good','Fair','Poor'];
 const issueEligibility:Prisma.ResourceWhereInput={
   resourceType:'Physical Asset',status:'AVAILABLE',condition:{in:issuableConditions},
-  maintenanceIncidents:{none:{status:{in:['Open','In progress','Resolved']}}},
-  assignmentItems:{none:{status:{in:['PENDING','ACCEPTED','ISSUE_REPORTED','RETURN_REQUESTED','TRANSFER_PENDING']}}},
-  transferItems:{none:{transfer:{status:{in:['Pending approval','Ready to dispatch','In transit','Awaiting receipt','Partially received','Issue reported']}}}}
+  maintenanceIncidents:{none:{status:{in:openMaintenanceStates()}}},
+  assignmentItems:{none:{status:{in:openCustodyStates()}}},
+  transferItems:{none:{transfer:{status:{in:openTransferStates()}}}}
 };
 function checkIssueCondition(assets:{condition:string;resourceType:string}[],reason:string){
   if(assets.some(a=>a.resourceType!=='Physical Asset'||!issuableConditions.includes(a.condition)))throw Error('INELIGIBLE_RESOURCE');
@@ -90,16 +92,6 @@ function asDate(value: string | null) {
   return parsed;
 }
 function unique(values: string[]) { return new Set(values).size === values.length; }
-async function serializable<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await db.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); }
-    catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && attempt < 2) continue;
-      throw error;
-    }
-  }
-  throw Error('INVALID_ITEM');
-}
 async function nextCode(tx: Prisma.TransactionClient) {
   const counter = await tx.assignmentCounter.upsert({
     where: { name: 'assignment' },
@@ -445,7 +437,7 @@ router.post('/:assignmentId/returns/request', run(async (req, res) => {
       for (const id of parsed.data.itemIds) {
         const item = assignment.items.find(x => x.id === id);
         if (!item || !(['ACCEPTED', 'ISSUE_REPORTED'] as AssignmentItemStatus[]).includes(item.status)) throw Error('INVALID_ITEM');
-        if(await tx.maintenanceIncident.count({where:{resourceId:item.resourceId,status:{in:['Open','In progress','Resolved']}}}))throw Error('INVALID_ITEM');
+        if(await tx.maintenanceIncident.count({where:{resourceId:item.resourceId,status:{in:openMaintenanceStates()}}}))throw Error('INVALID_ITEM');
         const result = await tx.assignmentItem.updateMany({
           where: { id: item.id, status: item.status }, data: { status: 'RETURN_REQUESTED', returnRequestedAt: new Date() }
         });
@@ -505,7 +497,7 @@ router.post('/:assignmentId/transfers', run(async (req, res) => {
       if (selected.some(x => !x || x.status !== 'ACCEPTED' || x.resource.departmentId!==recipient.departmentId)) throw Error('INVALID_ITEM');
       checkIssueCondition(selected.map(item=>item!.resource),parsed.data.notes);
       for (const item of selected) {
-        if(await tx.maintenanceIncident.count({where:{resourceId:item!.resourceId,status:{in:['Open','In progress','Resolved']}}}))throw Error('INVALID_ITEM');
+        if(await tx.maintenanceIncident.count({where:{resourceId:item!.resourceId,status:{in:openMaintenanceStates()}}}))throw Error('INVALID_ITEM');
         const changed = await tx.assignmentItem.updateMany({
           where: { id: item!.id, status: 'ACCEPTED' }, data: { status: 'TRANSFER_PENDING' }
         });

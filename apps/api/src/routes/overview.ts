@@ -1,3 +1,4 @@
+import { openApprovalStates, openTransferStates, openMaintenanceStates } from '../services/lifecycle-states.js';
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { db } from '../db.js';
@@ -40,9 +41,9 @@ router.get('/', async (req,res,next) => {
       })) : null;
       const pending = {
         assignments:has('assignments.manage')?await t.assignmentItem.count({where:{status:{in:['PENDING','ISSUE_REPORTED','RETURN_REQUESTED']}}}):null,
-        approvals:has('approvals.review')||has('approvals.configure')?await t.approvalRequest.count({where:{status:{in:['PENDING','CHANGES_REQUESTED']}}}):null,
-        transfers:has('transfers.manage')?await t.branchTransfer.count({where:{status:{in:['Pending approval','Ready to dispatch','In transit','Awaiting receipt','Partially received','Issue reported']}}}):null,
-        maintenance:has('maintenance.manage')?await t.maintenanceIncident.count({where:{status:{in:['Open','In progress','Resolved']}}}):null
+        approvals:has('approvals.review')||has('approvals.configure')?await t.approvalRequest.count({where:{status:{in:openApprovalStates()}}}):null,
+        transfers:has('transfers.manage')?await t.branchTransfer.count({where:{status:{in:openTransferStates()}}}):null,
+        maintenance:has('maintenance.manage')?await t.maintenanceIncident.count({where:{status:{in:openMaintenanceStates()}}}):null
       };
       const rows = assets ? await t.resource.findMany({
         where:filter?{status:filter}:{},take:8,orderBy:[{updatedAt:'desc'},{id:'desc'}],
