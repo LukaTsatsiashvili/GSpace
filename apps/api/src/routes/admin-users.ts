@@ -6,6 +6,7 @@ import { db } from '../db.js';
 import { normalizeEmail } from '../security/password.js';
 import { principal, requireAuth, requirePermission, type AuthPrincipal } from '../security/auth.js';
 import { issueInvitation, lockAccount } from '../security/invitations.js';
+import { employeeMovementBlockers } from '../security/employee-movement.js';
 
 const router = Router();
 const asyncRoute = (fn: (req: Request, res: Response) => Promise<void>) =>
@@ -192,6 +193,8 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
       const current = await tx.user.findUniqueOrThrow({ where: { id: userId.data }, include: { role: true } });
       if(current.updatedAt.getTime()!==target.updatedAt.getTime())throw Error('STALE_ACCOUNT');
       if(!await validOrganization(branchId,departmentId,nextRole.key,tx))throw Error('INVALID_STORE_MEMBERSHIP');
+      const blockers=await employeeMovementBlockers(tx,current,{branchId,departmentId});
+      if(blockers.length)throw Error('MOVEMENT_BLOCKED:'+blockers.join(', '));
       if (current.role.protected && (!input.active && input.active !== undefined || roleId !== current.roleId)) {
         const remaining = await tx.user.count({
           where: { active: true, role: { key: 'SYSTEM_ADMIN' }, id: { not: current.id } }
@@ -249,13 +252,14 @@ router.patch('/users/:userId', asyncRoute(async (req, res) => {
       await tx.securityAuditEvent.create({ data: {
         action: 'ADMIN_USER_UPDATED', success: true, actorUserId: actor.userId, targetUserId: current.id,
         details: JSON.stringify({
-          before: { roleId: current.roleId, branchId: current.branchId, active: current.active },
-          after: { roleId, branchId, active: input.active ?? current.active }
+          before: { roleId: current.roleId, branchId: current.branchId, departmentId:current.departmentId, active: current.active },
+          after: { roleId, branchId, departmentId, active: input.active ?? current.active }
         })
       } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.json({ success: true });
   } catch (error) {
+    if(error instanceof Error && error.message.startsWith('MOVEMENT_BLOCKED:')){failure(res,409,'MOVEMENT_BLOCKED','Resolve before changing the employee location: '+error.message.slice('MOVEMENT_BLOCKED:'.length)+'. Deactivation without relocation remains available.');return;}
     if(error instanceof Error && error.message==='STALE_ACCOUNT'){failure(res,409,'CONCURRENT_UPDATE','Account changed; reload and retry');return;}
     if (error instanceof Error && error.message === 'LAST_SYSTEM_ADMIN') {
       failure(res, 409, 'LAST_SYSTEM_ADMIN', 'The last active System Administrator cannot be disabled or demoted');

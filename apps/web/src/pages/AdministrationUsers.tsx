@@ -172,6 +172,8 @@ function Form({ user, lookups, close, saved }: {
     <p className="am-info">{user
       ? 'Changes to role, branch, account status or email revoke active sessions. Every update is audited.'
       : 'Eligible new accounts receive a single-use link for manual delivery. Directory-only employees never receive a login link.'}</p>
+    {user && (form.branchId!==user.branch.id || (form.departmentId||null)!==(user.department?.id??null)) && <p className="am-info">Resolve incompatible resource custody, license allocations and operational responsibilities before moving this employee. Changing location never moves assets automatically.</p>}
+    {user && user.active && !form.active && <p className="am-info">Deactivation revokes access but preserves custody and other outstanding responsibilities. Authorized managers can reconcile them separately.</p>}
     {error && <p className="am-error" role="alert">{error}</p>}
     {passwordNote && <p className="am-info">Account passwords are set using the separate secure activation/reset flow.</p>}
   </Modal>;
