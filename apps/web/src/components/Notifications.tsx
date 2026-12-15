@@ -23,6 +23,7 @@ async function read(input:{id:string}|{all:true}){
  const {csrfToken}=await csrf.json();
  const r=await fetch('/api/v1/notifications/read',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(input)});
  if(!r.ok)throw Error('Unable to update notification status.');
+ return r.json() as Promise<{updated:number;visible:boolean}>;
 }
 export default function Notifications({onNavigate}:{onNavigate:(target:Omit<NotificationTarget,'nonce'>)=>void}){
  const toast=useToast(),[unread,setUnread]=useState<number|null>(null),[mode,setMode]=useState<'closed'|'menu'|'history'>('closed'),[filter,setFilter]=useState('All'),[page,setPage]=useState(1),[data,setData]=useState<Page|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
@@ -89,7 +90,8 @@ export default function Notifications({onNavigate}:{onNavigate:(target:Omit<Noti
  async function mark(input:{id:string}|{all:true},target?:Notice){
   if(busy)return;setBusy(true);
   try{
-   await read(input);
+   const result=await read(input);
+   if(target&&!result.visible){setData(null);setRevision(x=>x+1);toast.warning('This notification is no longer accessible.');await pollLatest();return;}
    await pollLatest();
    if(target){close();onNavigate({module:target.module,entityType:target.entityType,entityId:target.entityId});}
   }catch(e){toast.error(e instanceof Error?e.message:'Unable to update notifications.');}
@@ -103,7 +105,7 @@ export default function Notifications({onNavigate}:{onNavigate:(target:Omit<Noti
    {!error&&!data&&loading&&<div className="gn-empty">Loading notifications…</div>}
    {data?.rows.map(n=>{const module=moduleById.get(n.module),Icon=module?.icon??Bell;return <div className={'gn-row '+(!n.readAt?'gn-unread':'')} key={n.id}>
     <button type="button" className="gn-open" disabled={busy} onClick={()=>void mark({id:n.id},n)}>
-     <span className={'gn-priority gn-'+n.priority.toLowerCase()}><Icon size={17} aria-hidden="true"/></span><span className="gn-copy"><strong>{n.title}</strong><span>{n.message}</span><small>{module?.label??n.module} · {format(n.createdAt)}</small>{n.requiresAction?<small className="gn-action">Action required</small>:n.resolvedAt?<small>Resolved</small>:null}</span>{!n.readAt&&<span className="gn-dot" role="img" aria-label="Unread"/>}
+     <span className={'gn-priority gn-'+n.priority.toLowerCase()}><Icon size={17} aria-hidden="true"/></span><span className="gn-copy"><strong>{n.title}</strong><span className="ui-supporting-text">{n.message}</span><small>{module?.label??n.module} · {format(n.createdAt)}</small>{n.requiresAction?<small className="gn-action">Action required</small>:n.resolvedAt?<small>Resolved</small>:null}</span>{!n.readAt&&<span className="gn-dot" role="img" aria-label="Unread"/>}
     </button>
    </div>;})}
    {!error&&data&&!data.rows.length&&<div className="gn-empty"><Bell size={26}/><strong>{filter==='Unread'?'You’re all caught up':'No notifications yet'}</strong></div>}

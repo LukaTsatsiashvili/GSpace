@@ -670,6 +670,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     // Existing legacy head-office appointment is retained until reclassification.
     const unappointedLogin=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{cookie:csrfCookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({email:scopedManager.email,password})});
     assert.equal(unappointedLogin.status,401);
+    assert.equal((await db.$queryRaw<{n:bigint}[]>`SELECT count(*) AS n FROM "NotificationUser" WHERE "id"=${scopedManager.id}`)[0].n,0n);
     await db.branch.update({where:{id:scopedManager.branchId},data:{managerId:scopedManager.id}});
     const managerLogin = await fetch(base + '/api/v1/auth/login', {
       method: 'POST',
@@ -677,6 +678,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       body: JSON.stringify({ email: scopedManager.email, password })
     });
     assert.equal(managerLogin.status, 200);
+    assert.equal((await db.$queryRaw<{n:bigint}[]>`SELECT count(*) AS n FROM "NotificationUser" WHERE "id"=${scopedManager.id}`)[0].n,1n);
     const managerSessionCookie = managerLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(managerSessionCookie);
     const managerCookies = csrfCookie + '; ' + managerSessionCookie;
@@ -847,6 +849,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(secondTransfer.status, 201);
     const secondTransferId = (await secondTransfer.json() as { id: string }).id;
     const nextItem = await db.assignmentItem.findFirstOrThrow({ where: { assignmentId: secondTransferId } });
+    assert.equal(await db.notification.count({where:{recipientId:adminIdentity.id,entityId:secondTransferId,activeKey:'receipt'}}),0,'No self-confirmation notification');
     assert.equal((await assignmentWrite('/' + secondTransferId + '/receipt', employeeCookies, {
       decisions: [{ itemId: nextItem.id, decision: 'ACCEPT', notes: '' }]
     })).status, 401);
@@ -1129,8 +1132,9 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal(noticeList.status,200);
     assert.ok((await noticeList.json() as {rows:{id:string}[]}).rows.some(n=>n.id===beforeNotice.id));
     const markNotice=(cookie:string,id:string)=>fetch(base+'/api/v1/notifications/read',{method:'POST',headers:{cookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({id})});
-    assert.equal((await (await markNotice(managerCookies,beforeNotice.id)).json() as {updated:number}).updated,0);
-    assert.equal((await (await markNotice(both,beforeNotice.id)).json() as {updated:number}).updated,1);
+    assert.deepEqual(await (await markNotice(managerCookies,beforeNotice.id)).json(),{updated:0,visible:false});
+    assert.deepEqual(await (await markNotice(both,beforeNotice.id)).json(),{updated:1,visible:true});
+    assert.deepEqual(await (await markNotice(both,beforeNotice.id)).json(),{updated:0,visible:true},'Already-read authorized cards still open');
     assert.ok((await db.notification.findUniqueOrThrow({where:{id:beforeNotice.id}})).readAt);
     assert.equal((await fetch(base+'/api/v1/notifications/read',{method:'POST',headers:{cookie:both,'content-type':'application/json'},body:JSON.stringify({all:true})})).status,403);
     // Manager cannot decide even a request with a back-office workflow.
@@ -1623,6 +1627,31 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     await db.rolePermission.create({data:{roleId:auditAuditor.role.id,permissionId:auditSecurityPermission.id}});
     try{assert.equal((await auditGet(auditAuditor.cookie,'/events?category=security')).status,200);assert.equal((await auditGet(auditAuditor.cookie,'/health')).status,403);}
     finally{await db.rolePermission.deleteMany({where:{roleId:auditAuditor.role.id,permissionId:auditSecurityPermission.id}});}
+
+    // Configured notification windows are read from Settings, not fixed SQL constants.
+    const reminderSettings=await db.systemSettings.findUniqueOrThrow({where:{id:'global'}});
+    const originalLicense=await db.digitalLicense.findUniqueOrThrow({where:{id:licenseId}});
+    const dateIn=(days:number)=>{const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()+days);return d;};
+    const countCandidate=async(kind:string,key:string,pattern:string)=>(await db.$queryRaw<{n:bigint}[]>`SELECT count(*) AS n FROM "NotificationCandidate" WHERE "entityType"=${kind} AND "entityId"=${key} AND "activeKey" LIKE ${pattern}`)[0].n;
+    const scheduleFixture=await db.maintenanceSchedule.create({data:{resourceId:deviceFixture.id,task:'Reminder window regression',frequency:'Monthly',nextDue:dateIn(10),ownerId:adminIdentity.id,ownerName:adminIdentity.fullName,active:true}});
+    try{
+      await db.systemSettings.update({where:{id:'global'},data:{licenseReminderDays:7,maintenanceReminderDays:7}});
+      await db.digitalLicense.update({where:{id:licenseId},data:{renewal:dateIn(20)}});
+      assert.equal(await countCandidate('license',licenseId,'renewal:%'),0n);
+      assert.equal(await countCandidate('schedule',scheduleFixture.id,'schedule:%'),0n);
+      await db.systemSettings.update({where:{id:'global'},data:{licenseReminderDays:30,maintenanceReminderDays:14}});
+      assert.ok(await countCandidate('license',licenseId,'renewal:%')>0n);
+      assert.ok(await countCandidate('schedule',scheduleFixture.id,'schedule:%')>0n);
+      await db.systemSettings.update({where:{id:'global'},data:{licenseReminderDays:7,maintenanceReminderDays:3}});
+      await db.digitalLicense.update({where:{id:licenseId},data:{renewal:dateIn(-1)}});
+      await db.maintenanceSchedule.update({where:{id:scheduleFixture.id},data:{nextDue:dateIn(-1)}});
+      assert.ok(await countCandidate('license',licenseId,'renewal:%:expired')>0n);
+      assert.ok(await countCandidate('schedule',scheduleFixture.id,'schedule:%:overdue')>0n);
+    }finally{
+      await db.digitalLicense.update({where:{id:licenseId},data:{renewal:originalLicense.renewal}});
+      await db.maintenanceSchedule.update({where:{id:scheduleFixture.id},data:{active:false}});
+      await db.systemSettings.update({where:{id:'global'},data:{licenseReminderDays:reminderSettings.licenseReminderDays,maintenanceReminderDays:reminderSettings.maintenanceReminderDays}});
+    }
 
     const removeLead=await orgWrite('/departments/'+leadTestDepartmentId,'PATCH',{name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:null,active:true});
     assert.equal(removeLead.status,200);

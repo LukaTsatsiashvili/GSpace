@@ -27,9 +27,19 @@ const read=z.union([z.object({id:z.string().uuid()}).strict(),z.object({all:z.li
 router.post('/read',async(req,res,next)=>{
  try{
   const v=read.parse(req.body),where=visible(principal(res).userId);
-  const filter='id' in v?Prisma.sql`AND n."id"=${v.id}`:Prisma.empty;
-  const count=await db.$executeRaw(Prisma.sql`UPDATE "Notification" n SET "readAt"=CURRENT_TIMESTAMP WHERE ${where} ${filter} AND n."readAt" IS NULL`);
-  res.json({updated:count});
+  if('id' in v){
+   // A previously displayed card may no longer be authorized. Return the
+   // same response for missing and inaccessible IDs; already-read visible
+   // cards remain navigable. One statement keeps the decision consistent.
+   const [result]=await db.$queryRaw<{visible:boolean;updated:bigint}[]>(Prisma.sql`
+    WITH eligible AS MATERIALIZED (SELECT n."id" FROM "Notification" n WHERE ${where} AND n."id"=${v.id}),
+    changed AS (UPDATE "Notification" n SET "readAt"=CURRENT_TIMESTAMP FROM eligible e WHERE n."id"=e."id" AND n."readAt" IS NULL RETURNING n."id")
+    SELECT EXISTS(SELECT 1 FROM eligible) AS visible,(SELECT count(*) FROM changed) AS updated
+   `);
+   res.json({updated:Number(result.updated),visible:result.visible});return;
+  }
+  const count=await db.$executeRaw(Prisma.sql`UPDATE "Notification" n SET "readAt"=CURRENT_TIMESTAMP WHERE ${where} AND n."readAt" IS NULL`);
+  res.json({updated:count,visible:true});
  }catch(e){next(e);}
 });
 export default router;
