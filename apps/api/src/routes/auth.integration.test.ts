@@ -1557,6 +1557,41 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     await db.resource.update({where:{id:deviceFixture.id},data:{status:'AVAILABLE'}});
 
 
+    // Maintenance: stable handover, factual service responsibility and independent lost verification.
+    const mtAsset=await db.resource.create({data:{assetCode:'MAINTENANCE-ELIGIBILITY-FIXTURE',name:'Maintenance test asset',category:'Other',branchId:headOfficeRecord.id,departmentId:leadTestDepartmentId}});
+    const mtWrite=(path:string,cookies:string,body:object)=>fetch(base+'/api/v1/maintenance'+path,{method:'POST',headers:{cookie:cookies,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify(body)});
+    const mtList=async()=>{const response=await fetch(base+'/api/v1/maintenance',{headers:{cookie:both}});assert.equal(response.status,200);return await response.json() as {resources:{id:string}[];incidents:{id:string;assigneeNeedsReview:boolean}[]};};
+    const mtReport={resourceId:mtAsset.id,issue:'Lost',priority:'High',description:'Reported missing test asset',photos:[]};
+    const mtAssignment=await assignmentWrite('/',leadCookies,{recipientId:ownDeptEmployee.id,resourceIds:[mtAsset.id],notes:'Maintenance custody regression'});
+    assert.equal(mtAssignment.status,201);
+    const mtAssignmentId=(await mtAssignment.json() as {id:string}).id;
+    const mtCustody=await db.assignmentItem.findFirstOrThrow({where:{assignmentId:mtAssignmentId}});
+    assert.ok(!(await mtList()).resources.some(r=>r.id===mtAsset.id));
+    assert.equal((await mtWrite('/',both,mtReport)).status,409);
+    assert.equal((await assignmentWrite('/'+mtAssignmentId+'/receipt',leadCookies,{onBehalfOf:true,decisions:[{itemId:mtCustody.id,decision:'ACCEPT',notes:'Physical handover confirmed'}]})).status,200);
+    assert.ok((await mtList()).resources.some(r=>r.id===mtAsset.id));
+    const mtResponse=await mtWrite('/',both,mtReport);assert.equal(mtResponse.status,201);
+    const mtId=(await mtResponse.json() as {id:string}).id;
+    const mtRow=()=>db.maintenanceIncident.findUniqueOrThrow({where:{id:mtId}});
+    const mtAction=async(cookie:string,body:object)=>mtWrite('/'+mtId+'/action',cookie,{...body,updated:(await mtRow()).updatedAt.toISOString()});
+    assert.equal((await mtAction(both,{action:'start',assigneeId:ownDeptEmployee.id,channel:'Internal team',provider:'',note:'Assign investigation'})).status,400);
+    assert.equal((await mtAction(both,{action:'start',assigneeId:adminIdentity.id,channel:'Internal team',provider:'',note:'Start recovery investigation'})).status,200);
+    assert.equal((await mtAction(both,{action:'reassign',assigneeId:ownDeptEmployee.id,note:'Invalid service responsibility'})).status,400);
+    assert.equal((await mtAction(both,{action:'reassign',assigneeId:leadTestUser.id,note:'Transfer investigation to authorized department lead'})).status,200);
+    const mtStarted=await mtRow();assert.equal(mtStarted.assigneeId,leadTestUser.id);assert.equal(mtStarted.status,'In progress');
+    assert.equal((await db.assignmentItem.findUniqueOrThrow({where:{id:mtCustody.id}})).status,'ACCEPTED');
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:mtAsset.id}})).status,'IN_MAINTENANCE');
+    assert.equal(await db.maintenanceEvent.count({where:{incidentId:mtId,action:'REASSIGNED'}}),1);
+    assert.equal((await mtAction(leadCookies,{action:'resolve',condition:'Good',notes:'Resource physically recovered',found:true,photos:[]})).status,200);
+    assert.equal((await mtAction(leadCookies,{action:'close',note:'Attempt to verify own lost recovery'})).status,403);
+    assert.equal((await mtRow()).status,'Resolved');
+    assert.equal((await mtAction(both,{action:'close',note:'Independent verification of recovered resource and custody'})).status,200);
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:mtAsset.id}})).status,'ASSIGNED');
+    assert.equal((await db.assignmentItem.findUniqueOrThrow({where:{id:mtCustody.id}})).status,'ACCEPTED');
+    assert.equal((await db.resource.findUniqueOrThrow({where:{id:mtAsset.id}})).departmentId,leadTestDepartmentId);
+    assert.equal((await assignmentWrite('/'+mtAssignmentId+'/returns/request',leadCookies,{itemIds:[mtCustody.id]})).status,200);
+    assert.equal((await assignmentWrite('/'+mtAssignmentId+'/returns/verify',leadCookies,{items:[{itemId:mtCustody.id,condition:'Good'}]})).status,200);
+
     const removeLead=await orgWrite('/departments/'+leadTestDepartmentId,'PATCH',{name:'Lead Auth Integration',branchId:headOfficeRecord.id,leadUserId:null,active:true});
     assert.equal(removeLead.status,200);
     assert.equal((await fetch(base+'/api/v1/auth/me',{headers:{cookie:leadCookies}})).status,401);
