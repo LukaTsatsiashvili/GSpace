@@ -21,7 +21,7 @@ function useDialogEscape(close:()=>void) {
   },[close]);
 }
 function DialogHead({id,eyebrow,title,subtitle,close}:{id:string;eyebrow:string;title:string;subtitle:string;close:()=>void}) {
-  return <header className="ad-dialog-head"><div><Badge tone="blue">{eyebrow}</Badge><h2 id={id}>{title}</h2><p>{subtitle}</p></div>
+  return <header className="ad-dialog-head"><div><Badge tone="blue">{eyebrow}</Badge><h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
     <button type="button" className="ad-dialog-close" aria-label="Close dialog" onClick={close}><X size={17}/></button>
   </header>;
 }
@@ -31,7 +31,7 @@ function Field({name,children}:{name:string;children:ReactNode}) {
 function Summary({items}:{items:{label:string;value:string}[]}) {
   return <div className="ad-summary-grid">{items.map(item=><div key={item.label}><small>{item.label}</small><strong>{item.value}</strong></div>)}</div>;
 }
-function Info({children}:{children:ReactNode}) { return <p className="ad-info-banner">{children}</p>; }
+function Info({children}:{children:ReactNode}) { return <p className="ad-info-banner ui-supporting-text">{children}</p>; }
 function SeverityPill({value}:{value:string}) {
   return <span className={'ad-pill ad-severity-'+value.toLowerCase()}><i/>{value}</span>;
 }
@@ -42,7 +42,7 @@ function NoticeContent({title,description,close}:{title:string;description:strin
   return <div className="ad-notice" role="alertdialog" aria-modal="true" aria-labelledby="ad-notice-heading"
     onMouseDown={event=>event.stopPropagation()}>
     <span className="ad-notice-icon"><Check size={23}/></span>
-    <h2 id="ad-notice-heading">{title}</h2><p>{description}</p>
+    <h2 id="ad-notice-heading">{title}</h2><p className="ui-supporting-text">{description}</p>
     <Button variant="primary" onClick={close}>Got it</Button>
   </div>;
 }
@@ -142,17 +142,17 @@ export function AuditEventDrawer({event,close}:{event:AuditEvent;close:()=>void}
           {event.previous&&event.next?
             <div className="ad-change-grid">
               <div className="ad-change-card"><div className="ad-change-head previous">Previous values</div>
-                <p>{event.previous.field}</p><strong>{event.previous.value}</strong></div>
+                <p className="ui-supporting-text">{event.previous.field}</p><strong>{event.previous.value}</strong></div>
               <div className="ad-change-card"><div className="ad-change-head next">New values</div>
-                <p>{event.next.field}</p><strong>{event.next.value}</strong></div>
+                <p className="ui-supporting-text">{event.next.field}</p><strong>{event.next.value}</strong></div>
             </div>:
-            <p className="ad-muted-copy">No before/after values are available for this sample event. Passwords, authentication secrets and private payloads are never shown.</p>}
+            <p className="ad-muted-copy ui-supporting-text">No before/after values are available for this sample event. Passwords, authentication secrets and private payloads are never shown.</p>}
         </section>
         <section className="ad-detail-section"><h3>Event context</h3>
           <Info>{event.description} Request: {event.requestId} · user agent and technical metadata may be viewed by authorized investigators after backend integration.</Info>
         </section>
         <section className="ad-detail-section"><h3>Security & integrity</h3>
-          <p className="ad-muted-copy">This example represents an append-only audit event. Actual access controls, immutable storage, retention and redaction must be implemented on the server. Sensitive authentication secrets and private document contents must not be logged.</p>
+          <p className="ad-muted-copy ui-supporting-text">This example represents an append-only audit event. Actual access controls, immutable storage, retention and redaction must be implemented on the server. Sensitive authentication secrets and private document contents must not be logged.</p>
         </section>
       </div>
       <footer className="ad-dialog-footer"><Button onClick={close}>Close</Button><span className="ad-footer-spacer"/>
@@ -184,7 +184,7 @@ export function DiagnosticEventDrawer({event,close}:{event:DiagnosticEvent;close
           {label:'Elapsed time',value:event.duration.toLocaleString()+' ms'}
         ]}/>
         <section className="ad-detail-section"><h3>Diagnostic summary</h3>
-          <p className="ad-muted-copy">{event.summary}</p>
+          <p className="ad-muted-copy ui-supporting-text">{event.summary}</p>
         </section>
         <section className="ad-detail-section"><h3>Recovery & alerting</h3>
           <Info>Critical diagnostics notify authorized administrators. Technical retention is shorter than business audit retention. Stack traces, secrets and personal payloads are excluded from this sample UI.</Info>

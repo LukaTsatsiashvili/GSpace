@@ -72,3 +72,22 @@
 
 /* Shared compact icon-only action: retains Button theme, focus and disabled styling. */
 .ui-button-icon-only{width:38px;min-width:38px;height:38px;padding:0;flex:none}
+
+/* Shared supporting prose: explanations, form hints, comments and confirmation copy.
+   Keep semantic colors and module layout; typography has one owner. */
+.app .ui-supporting-text:is(p,small,span,div,label){font-family:inherit;font-size:12px;font-weight:400;line-height:1.6;overflow-wrap:anywhere}
+
+
+/* Shared layout primitives for standalone form confirmations and supporting metadata.
+   Module-specific grids may place these groups but must not restyle their controls. */
+.ui-form-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;align-content:start}
+.ui-form-stack>*{min-width:0}
+.app .ui-form-stack>.ui-supporting-text{margin:0}
+.app .ui-checkbox-row{display:flex;align-items:flex-start;gap:8px;min-width:0;margin:0;cursor:pointer;color:var(--text)}
+.ui-checkbox-row>.ui-checkbox{flex:none;margin-top:1px}
+.ui-checkbox-row>span{min-width:0}
+.ui-checkbox-row:has(.ui-checkbox:disabled){cursor:default}
+.app .ui-checkbox-row.ui-checkbox-row-control{min-height:40px;align-items:center}
+.ui-checkbox-row-control>.ui-checkbox{margin-top:0}
+.ui-status-stack{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
+.app .ui-status-stack>.ui-status-detail{display:block;margin:0;color:var(--muted);font-family:inherit;font-size:10px;font-weight:400;line-height:1.45;overflow-wrap:anywhere}

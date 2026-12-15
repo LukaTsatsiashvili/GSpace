@@ -74,7 +74,7 @@ export default function AccountSecurityDialog({ close }: { close: () => void }) 
       onMouseDown={event => event.stopPropagation()}>
       <header className="account-security-header">
         <div><h2 id="account-security-title">My profile</h2>
-          <p>Personal information and account security</p></div>
+          <p className="ui-supporting-text">Personal information and account security</p></div>
         <button className="account-security-close" type="button" onClick={dismiss}
           aria-label="Close profile"><X size={18}/></button>
       </header>
@@ -92,18 +92,18 @@ export default function AccountSecurityDialog({ close }: { close: () => void }) 
               ['Department', user.department?.name ?? 'Not assigned']] as const).map(([label, value]) =>
               <div key={label}><small>{label}</small><strong>{value}</strong></div>)}
           </div>
-          <p className="account-security-note">Profile and organizational assignments are managed by your administrator.</p>
+          <p className="account-security-note ui-supporting-text">Profile and organizational assignments are managed by your administrator.</p>
         </div>}
         {tab === 'Security' && (changed ? <div className="account-security-success" role="status">
           <span><ShieldCheck size={26}/></span>
           <h3>Password updated</h3>
-          <p>Your password has been changed. All active sessions, including this one, have been revoked.
+          <p className="ui-supporting-text">Your password has been changed. All active sessions, including this one, have been revoked.
             Sign in again using the new password.</p>
           <Button variant="primary" onClick={() => window.location.reload()}>Go to sign in</Button>
         </div> : <form className="account-security-form" onSubmit={event => { void submit(event); }}>
           <div className="account-security-form-heading">
             <span><KeyRound size={19}/></span>
-            <div><h3>Change password</h3><p>Enter your current password to choose a new one.</p></div>
+            <div><h3>Change password</h3><p className="ui-supporting-text">Enter your current password to choose a new one.</p></div>
           </div>
           <label htmlFor="account-current-password">Current password</label>
           <Input id="account-current-password" type={showPasswords ? 'text' : 'password'}
@@ -113,7 +113,7 @@ export default function AccountSecurityDialog({ close }: { close: () => void }) 
           <Input id="account-new-password" type={showPasswords ? 'text' : 'password'}
             autoComplete="new-password" value={password} minLength={minimum} maxLength={1024} required
             onChange={event => { setPassword(event.target.value); setError(''); }}/>
-          <p className="account-security-hint">Use at least {minimum} characters. A longer, unique password is recommended.</p>
+          <p className="account-security-hint ui-supporting-text">Use at least {minimum} characters. A longer, unique password is recommended.</p>
           <label htmlFor="account-confirm-password">Confirm new password</label>
           <Input id="account-confirm-password" type={showPasswords ? 'text' : 'password'}
             autoComplete="new-password" value={confirm} minLength={minimum} maxLength={1024} required

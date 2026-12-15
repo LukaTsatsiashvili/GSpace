@@ -80,14 +80,14 @@
 .am-modal-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px}
 .am-modal-footer{display:flex;align-items:center;gap:10px;flex:none;min-height:72px;padding:14px 23px;border-top:1px solid var(--border)}
 .am-modal-footer .ui-button{white-space:nowrap}
-.am-footer-hint{color:var(--muted);font-size:11px;line-height:1.5}
+.am-footer-hint{color:var(--muted);}
 .am-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 14px}
 .am-span-full{grid-column:1/-1}
 .am-field{display:flex;flex-direction:column;gap:8px;min-width:0}
 .am-field>span{font-size:11px;color:var(--text);font-weight:800}
 .am-field .ui-input,.am-field .ui-select{font-size:12px}
 .am-field .ui-textarea{min-height:78px}
-.am-info{margin:20px 0 0;background:var(--accent-soft);border-radius:9px;padding:15px;font-size:11px;line-height:1.7}
+.am-info{margin:20px 0 0;background:var(--accent-soft);border-radius:9px;padding:15px;}
 .am-error{margin:12px 0 0;font-size:11px;line-height:1.5;color:var(--danger)}
 .am-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .am-display-field{display:flex;flex-direction:column;gap:9px;min-width:0;min-height:63px;padding:13px;border:1px solid var(--border);border-radius:9px}
@@ -97,7 +97,7 @@
 .am-detail-section{margin-top:25px}
 .am-detail-section h3{font-size:13px;font-weight:800;margin:0 0 14px}
 .am-detail-section .am-info{margin:0}
-.am-muted-copy{font-size:11px;line-height:1.75;color:var(--muted);margin:0}
+.am-muted-copy{;color:var(--muted);margin:0}
 .am-permission-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:28px 0 12px}
 .am-permission-heading h3{font-size:13px;font-weight:800;margin:0}
 .am-permission-heading h3 span{font-weight:400;font-size:11px;color:var(--muted);margin-left:4px}
@@ -145,7 +145,7 @@
 
 /* One-time activation/reset link: keep guidance, URL and copy action legible and spaced. */
 .am-invitation-content{display:flex;flex-direction:column;gap:20px;min-width:0;padding:4px 0}
-.am-invitation-content .am-invitation-guidance{margin:0;padding:17px 19px;line-height:1.75}
+.am-invitation-content .am-invitation-guidance{margin:0;padding:17px 19px;}
 .am-invitation-link{padding:17px 19px;gap:11px;min-height:74px;background:var(--surface2)}
 .am-invitation-link strong{font-size:12px;font-weight:700;line-height:1.7;overflow-wrap:anywhere;word-break:break-word;user-select:all}
 .am-invitation-actions{display:flex;align-items:center;justify-content:flex-start;gap:12px;padding-bottom:4px}

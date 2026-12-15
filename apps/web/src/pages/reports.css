@@ -35,7 +35,7 @@
 .rp-template:hover,.rp-template:focus-visible{background:var(--surface2);border-color:color-mix(in srgb,var(--accent) 38%,var(--border))}
 .rp-template-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:9px;flex:none;background:var(--accent-soft);color:var(--accent);margin-bottom:13px}
 .rp-template>strong{font-size:12px;font-weight:800;line-height:1.5}
-.rp-template-description{display:block;margin-top:5px;font-size:10px;line-height:1.6;color:var(--muted);min-height:32px}
+.rp-template-description{display:block;margin-top:5px;color:var(--muted);min-height:32px}
 .rp-template-stat{display:flex;align-items:center;gap:7px;margin-top:auto;padding-top:13px;color:var(--accent);font-size:10px;font-weight:800}
 .rp-library-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:18px 20px}
 .rp-library-search.ui-search{width:min(270px,100%)}
@@ -59,7 +59,7 @@
 .rp-status{display:inline-flex;align-items:center;min-height:25px;padding:7px 10px;border-radius:7px;font-size:10px;font-weight:800}
 .rp-status-active{background:var(--status-success-bg);color:var(--status-success-fg)}
 .rp-status-paused{background:var(--status-warning-bg);color:var(--status-warning-fg)}
-.rp-footnote{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:16px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+.rp-footnote{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:16px 0 0;color:var(--muted);}
 /* Overlays + modal layout. Dialog has a scrollable content body and fixed footer. */
 .rp-overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:15px;background:#07111fd0;z-index:49}
 .rp-dialog{width:min(790px,100%);max-height:calc(100dvh - 30px);min-height:0;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:0 25px 70px #0004}
@@ -72,7 +72,7 @@
 .rp-dialog-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px}
 .rp-dialog-footer{display:flex;align-items:center;gap:10px;flex:none;min-height:72px;padding:14px 24px;border-top:1px solid var(--border)}
 .rp-footer-spacer{flex:1}
-.rp-footer-note{color:var(--muted);font-size:11px}
+.rp-footer-note{color:var(--muted);}
 .rp-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 13px}
 .rp-field{display:flex;flex-direction:column;min-width:0;gap:8px}
 .rp-field>span{color:var(--text);font-size:11px;font-weight:800}
@@ -85,7 +85,7 @@
 .rp-checkbox-option:hover{background:var(--surface2)}
 .rp-checkbox-option.selected{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,var(--border))}
 .rp-checkbox-option>span{font-size:11px;line-height:1.5}
-.rp-info-banner{padding:15px;margin:20px 0 0;border-radius:9px;background:var(--accent-soft);color:var(--text);font-size:11px;line-height:1.7}
+.rp-info-banner{padding:15px;margin:20px 0 0;border-radius:9px;background:var(--accent-soft);color:var(--text);}
 .rp-error{margin:12px 0 0;color:var(--danger);font-size:11px;line-height:1.5}
 .rp-rule-section{margin-top:26px}
 .rp-rule-section .rp-info-banner{margin:0}

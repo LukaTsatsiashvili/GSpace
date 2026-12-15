@@ -123,7 +123,7 @@ export default function ResourceDocuments({
       </Button>
     </div>}
 
-    {context === 'edit' && <p className="rd-edit-note">
+    {context === 'edit' && <p className="rd-edit-note ui-supporting-text">
       Documents are saved immediately when uploaded or deleted. Other resource changes are saved
       separately when you choose Save changes.
     </p>}
@@ -147,10 +147,10 @@ export default function ResourceDocuments({
     </div> : <div className="rd-documents-empty">
       <FilePlus2 size={23}/>
       <strong>No documents attached</strong>
-      <p>{canManage ? 'Add an invoice, warranty, photo or another supporting file.' :
+      <p className="ui-supporting-text">{canManage ? 'Add an invoice, warranty, photo or another supporting file.' :
         'No documents are stored for this resource.'}</p>
     </div>}
-    {canManage && <p className="rd-documents-limits">
+    {canManage && <p className="rd-documents-limits ui-supporting-text">
       PDF, JPG, PNG, WebP, TXT, CSV, DOCX or XLSX. Up to 4 per upload, {defaults ? defaults.resourceDocumentMiB+' MiB each' : policyError||'loading per-file limit'}, 20 documents / 20 MiB total.
     </p>}
     {error && <p className="rd-documents-error" role="alert">{error}</p>}
@@ -160,7 +160,7 @@ export default function ResourceDocuments({
       <div role="alertdialog" aria-modal="true" aria-labelledby="rd-confirm-title"
         className="rd-document-confirm">
         <h3 id="rd-confirm-title">Delete document?</h3>
-        <p>Delete <strong>{confirmDelete.filename}</strong> from {resource.assetCode}?
+        <p className="ui-supporting-text">Delete <strong>{confirmDelete.filename}</strong> from {resource.assetCode}?
           This permanently removes the file; the audit history is preserved.</p>
         {error && <p className="rd-documents-error" role="alert">{error}</p>}
         <div className="rd-confirm-actions">

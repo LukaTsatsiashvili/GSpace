@@ -51,7 +51,7 @@ function Modal({ title, subtitle, children, footer, close, wide = false }: {
   return <div className="as-overlay as-center-overlay" onMouseDown={close}>
     <section className={'as-create-dialog ' + (wide ? 'as-handover-review' : '')} role="dialog" aria-modal="true" aria-label={title}
       onMouseDown={event => event.stopPropagation()}>
-      <header className="as-dialog-header"><div><Badge tone="blue">ASSIGNMENTS</Badge><h2>{title}</h2><p>{subtitle}</p></div>
+      <header className="as-dialog-header"><div><Badge tone="blue">ASSIGNMENTS</Badge><h2>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
         <button type="button" className="as-close" onClick={close} aria-label="Close"><X size={17}/></button></header>
       <div className="as-dialog-content">{children}</div>
       <footer className="as-dialog-footer as-handover-footer">{footer}</footer>
@@ -100,22 +100,22 @@ function CreateDialog({ lookups, close, done }: { lookups: Lookups; close: () =>
         <span className="as-review-asset-icon"><Box size={19}/></span>
         <div><strong>{asset.name}</strong><small>{asset.assetCode} · {asset.condition}</small></div>
         <span className="as-needs-confirmation">Pending receipt</span></div>)}</div>
-      {notes && <p className="as-review-notes">{notes}</p>}
-      <p className="as-review-disclaimer">Confirming creates real database records and reserves the selected assets. An independent authorized manager must record each physical handover.</p>
+      {notes && <p className="as-review-notes ui-supporting-text">{notes}</p>}
+      <p className="as-review-disclaimer ui-supporting-text">Confirming creates real database records and reserves the selected assets. An independent authorized manager must record each physical handover.</p>
     </> : <>
       <Field title="Recipient"><Select label="Recipient" value={recipient || 'Select employee...'}
         options={['Select employee...', ...lookups.recipients.map(personOption)]}
         onChange={v => { setRecipient(v === 'Select employee...' ? '' : v); setChosen([]); setError(''); }}/></Field>
       <section className="as-asset-picker"><div className="as-asset-title"><strong>Available resources in recipient organizational unit</strong><Badge>{chosen.length} selected</Badge></div>
-        <div className="as-asset-list">{!selectedPerson && <p className="as-form-help">Choose an employee to list eligible resources.</p>}
-          {selectedPerson && !available.length && <p className="as-form-help">No eligible resources in this organizational unit.</p>}
+        <div className="as-asset-list">{!selectedPerson && <p className="as-form-help ui-supporting-text">Choose an employee to list eligible resources.</p>}
+          {selectedPerson && !available.length && <p className="as-form-help ui-supporting-text">No eligible resources in this organizational unit.</p>}
           {available.map(asset => <label className={'as-asset-choice ' + (chosen.includes(asset.id) ? 'chosen' : '')} key={asset.id}>
             <Checkbox checked={chosen.includes(asset.id)} onChange={() => toggle(asset.id)} aria-label={'Select ' + asset.name}/>
             <span className="as-choice-text"><strong>{asset.name}</strong><small>{asset.assetCode} · Condition: {asset.condition}</small></span><Box size={17}/></label>)}</div>
       </section>
       <section className="as-return-details"><h3>Return & handover details</h3>
         <Field title="Return due date (optional)"><Input type="date" value={dueAt} onChange={event => setDueAt(event.target.value)}/></Field>
-        {poorSelected&&<p className="as-receipt-hint">Poor-condition assets require a documented reason. Damaged assets cannot be issued before assessment.</p>}
+        {poorSelected&&<p className="as-receipt-hint ui-supporting-text">Poor-condition assets require a documented reason. Damaged assets cannot be issued before assessment.</p>}
         <Field title={poorSelected?'Handover justification (required)':'Handover notes'}><Textarea rows={3} value={notes} placeholder={poorSelected?'Explain why the resource is safe and suitable':'Optional comments'}
           onChange={event => setNotes(event.target.value)}/></Field></section>
     </>}
@@ -163,7 +163,7 @@ function ReceiptDialog({ assignment, close, done, onBehalfOf }: {
           <strong>{item.name}</strong><small>{item.id} · {item.condition}</small></div>
         <span className={'as-decision-tag ' + (decisions[item.itemId] === 'Accept' ? 'accept' : 'issue')}>
           {decisions[item.itemId]}</span></div>)}</div>
-      <p className="as-receipt-hint">{onBehalfOf ? 'The audit will identify you as the manager who recorded the handover, and ' + assignment.employee + ' as the resource custodian.' : 'These choices will be saved and added to the permanent custody audit trail.'}</p>
+      <p className="as-receipt-hint ui-supporting-text">{onBehalfOf ? 'The audit will identify you as the manager who recorded the handover, and ' + assignment.employee + ' as the resource custodian.' : 'These choices will be saved and added to the permanent custody audit trail.'}</p>
     </> : <>
       <div className="as-receipt-items">{pending.map(item => <div className="as-receipt-item-wrap" key={item.itemId}>
         <div className="as-receipt-item"><span className="as-review-asset-icon"><Box size={18}/></span>
@@ -184,7 +184,7 @@ function ReceiptDialog({ assignment, close, done, onBehalfOf }: {
               {files[item.itemId] ? 'Change photo' : 'Choose photo'}</Button>
             <small>{files[item.itemId]?.name ?? 'JPEG, PNG or WebP · max 2 MB'}</small></div>}
       </div>)}</div>
-      <p className="as-receipt-hint">Photo evidence is optional except for damaged items. Reporting an issue requires manager review; it does not release the asset.</p>
+      <p className="as-receipt-hint ui-supporting-text">Photo evidence is optional except for damaged items. Reporting an issue requires manager review; it does not release the asset.</p>
       <Field title={onBehalfOf ? 'Physical handover notes (required, at least 10 characters)' : 'Notes (optional)'}><Textarea rows={3} value={notes} onChange={event => setNotes(event.target.value)}/></Field>
     </>}
     {error && <p className="as-form-error" role="alert">{error}</p>}
@@ -244,7 +244,7 @@ function WorkflowDialog({ action, assignment, lookups, close, done }: {
       <div className="as-form-grid"><Field title="Return due date (optional)"><Input type="date" value={dueAt} onChange={e => setDueAt(e.target.value)}/></Field></div>
       <Field title={poorTransfer?'Poor-condition justification (required)':'Notes (optional)'}><Textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)}/></Field>
     </>}
-    {action === 'cancel' ? <p className="as-receipt-hint">All unconfirmed items in this handover will be cancelled. This does not change the original custodian or free the resources.</p> :
+    {action === 'cancel' ? <p className="as-receipt-hint ui-supporting-text">All unconfirmed items in this handover will be cancelled. This does not change the original custodian or free the resources.</p> :
       <section className="as-asset-picker"><div className="as-asset-title"><strong>Resources</strong><Badge>{chosen.length} selected</Badge></div>
         <div className="as-asset-list">{availableItems.map(item => <div key={item.itemId} className={'as-asset-choice ' + (chosen.includes(item.itemId) ? 'chosen' : '')}>
           <Checkbox id={'as-item-' + item.itemId} checked={chosen.includes(item.itemId)} onChange={() => toggle(item.itemId)}/>
@@ -275,7 +275,7 @@ function AssignmentDrawer({ assignment, lookups, userId, close, done }: {
   return <div className="as-overlay as-right-overlay" onMouseDown={close}>
     <aside className="as-drawer" role="dialog" aria-modal="true" aria-label={'Assignment ' + assignment.code} onMouseDown={e => e.stopPropagation()}>
       <header className="as-dialog-header as-details-header"><div><Badge tone="blue">{assignment.code}</Badge>
-        <h2>Assignment details</h2><p>Issue, acknowledgement, return and transfer history</p></div>
+        <h2>Assignment details</h2><p className="ui-supporting-text">Issue, acknowledgement, return and transfer history</p></div>
         <button type="button" className="as-close" onClick={close} aria-label="Close details"><X size={17}/></button></header>
       <div className="as-drawer-content">
         <div className="as-recipient"><div className="as-recipient-name">{personName(assignment.employee)}
@@ -294,24 +294,24 @@ function AssignmentDrawer({ assignment, lookups, userId, close, done }: {
           <div className="as-workflow-step"><span className="as-workflow-mark">{assignment.status === 'Pending confirmation' ? '2' : <Check size={15}/>}</span><strong>Handover confirmed</strong><small>Per item</small></div>
           <div className="as-workflow-step"><span className="as-workflow-mark">{assignment.status === 'Completed' ? <Check size={15}/> : '3'}</span><strong>Returned / transferred</strong><small>{assignment.status}</small></div>
         </div></section>
-        {assignment.notes && <section className="as-drawer-section"><h3>Handover notes</h3><p className="as-review-notes">{assignment.notes}</p></section>}
+        {assignment.notes && <section className="as-drawer-section"><h3>Handover notes</h3><p className="as-review-notes ui-supporting-text">{assignment.notes}</p></section>}
         <section className="as-drawer-section"><h3>Activity timeline</h3><ol className="as-timeline">{assignment.activity.map(ev =>
           <li key={ev.id}>
             <strong>{ev.title}</strong>
             <span className="as-timeline-meta">{ev.detail}</span>
             {ev.details?.confirmationMode === 'MANAGER_RECORDED_PHYSICAL_HANDOVER' ? (
               <div className="as-timeline-handover">
-                <span className="as-timeline-handover-line">ფიზიკური გადაცემა განხორციელდა მენეჯერის მიერ</span>
+                <span className="as-timeline-handover-line ui-supporting-text">ფიზიკური გადაცემა განხორციელდა მენეჯერის მიერ</span>
                 {ev.details.note && (
-                  <span className="as-timeline-handover-line">კომენტარი: {ev.details.note}</span>
+                  <span className="as-timeline-handover-line ui-supporting-text">კომენტარი: {ev.details.note}</span>
                 )}
               </div>
             ) : ev.details?.note ? (
-              <span className="as-timeline-other-note">Notes: {ev.details.note}</span>
+              <span className="as-timeline-other-note ui-supporting-text">Notes: {ev.details.note}</span>
             ) : null}
           </li>)}</ol></section>
-        {assignment.recipientId===userId&&assignment.assets.some(item=>item.receipt==='PENDING')&&<p className="as-receipt-hint">Another authorized manager must confirm your physical handover.</p>}
-        <p className="as-detail-hint">Every custody action is recorded in the database. Returned assets become available only after manager verification.</p>
+        {assignment.recipientId===userId&&assignment.assets.some(item=>item.receipt==='PENDING')&&<p className="as-receipt-hint ui-supporting-text">Another authorized manager must confirm your physical handover.</p>}
+        <p className="as-detail-hint ui-supporting-text">Every custody action is recorded in the database. Returned assets become available only after manager verification.</p>
       </div>
       <footer className="as-drawer-footer as-actions-footer"><Button onClick={close}>Close</Button>
         <div>{canReceive && <Button variant="primary" onClick={() => setAction('receipt')}>Record handover</Button>}
@@ -396,7 +396,7 @@ export default function AssignmentsPage({notificationTarget}:{notificationTarget
         <OrganizationFilters filter={organizationFilter}/>{!organizationFilter.branches.length&&<Select className="as-branch-select" label="Filter branch" options={branches} value={branch} onChange={setBranch}/>}
         <div className="as-toolbar-spacer"/><Button onClick={() => { setSearch(''); setBranch('All branches');organizationFilter.reset(); }}>Clear filters</Button>
         <Button onClick={() => void refresh()}>Refresh</Button></div>
-      {loading && <p className="as-form-help" style={{ padding: 20 }}>Loading real assignments...</p>}
+      {loading && <p className="as-form-help ui-supporting-text" style={{ padding: 20 }}>Loading real assignments...</p>}
       {error && <p className="as-form-error" style={{ padding: 20 }} role="alert">{error} <Button onClick={() => void refresh()}>Retry</Button></p>}
       <div className="as-table-scroll"><table className="as-table"><thead><tr>
         <th>ASSIGNMENT</th><th>EMPLOYEE</th><th>RESOURCES</th><th>ISSUED</th><th>RETURN DUE</th><th>STATUS</th><th aria-label="Actions"/></tr></thead>

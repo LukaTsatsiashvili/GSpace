@@ -73,7 +73,7 @@ function SettingDialog({section,data,close,saved,reload}:{section:Section;data:S
  }
  return <div className="am-overlay am-center" onMouseDown={()=>{if(!pending)close();}}>
  <section className="am-modal am-form-modal am-settings-modal" role="dialog" aria-modal="true" aria-labelledby="am-settings-title" onMouseDown={e=>e.stopPropagation()}>
- <header className="am-modal-header"><div><Badge tone="blue">SYSTEM CONFIGURATION</Badge><h2 id="am-settings-title">{section.title}{review?' · Review':''}</h2><p>{review?'Review changed values before saving.':'Global settings · System Administrator only.'}</p></div><button type="button" className="am-close" onClick={close} disabled={pending} aria-label="Close configuration"><X size={16}/></button></header>
+ <header className="am-modal-header"><div><Badge tone="blue">SYSTEM CONFIGURATION</Badge><h2 id="am-settings-title">{section.title}{review?' · Review':''}</h2><p className="ui-supporting-text">{review?'Review changed values before saving.':'Global settings · System Administrator only.'}</p></div><button type="button" className="am-close" onClick={close} disabled={pending} aria-label="Close configuration"><X size={16}/></button></header>
  <div className="am-modal-body">
  {review?<div className="am-settings-review">{changed.map(f=><div key={f.key} className="am-display-field"><small>{f.label}</small><strong>{String(data.settings[f.key!])} → {values[f.key!]}</strong></div>)}</div>:
  <div className="am-form-grid">{section.fields.map(f=><div className="am-field" key={f.label}>
@@ -81,7 +81,7 @@ function SettingDialog({section,data,close,saved,reload}:{section:Section;data:S
  {f.key?(f.options?<Select label={f.label} options={f.options} value={values[f.key]} onChange={v=>change(f.key!,v)}/>:<Input id={'am-settings-'+f.key} value={values[f.key]} maxLength={120} onChange={e=>change(f.key!,e.target.value)}/>):<div className="am-display-field"><strong>{f.value}</strong></div>}
  {f.hint&&<small>{f.hint}</small>}
  </div>)}</div>}
- <p className="am-info">{editable.length?'Only changed values are saved. Fixed policies are read-only; every saved change is audited.':'Live system information; no editable configuration.'}</p>
+ <p className="am-info ui-supporting-text">{editable.length?'Only changed values are saved. Fixed policies are read-only; every saved change is audited.':'Live system information; no editable configuration.'}</p>
  {error&&<p className="am-error" role="alert">{error}</p>}
  </div>
  <footer className="am-modal-footer">
@@ -102,7 +102,7 @@ export default function AdministrationSettings(){
  return <>
  {error&&<p className="am-error" role="alert">{error}</p>}
  {!data&&<div className="am-table-footer">{loading?'Loading settings…':<Button onClick={()=>void load()}>Retry</Button>}</div>}
- {data&&<div className="am-settings-list">{settingsSections.map((s,i)=><div className="am-settings-row" key={s.title}><span className="am-settings-row-icon"><Box size={19}/></span><div className="am-settings-row-copy"><strong>{s.title}</strong><small>{s.description}</small></div><Button disabled={loading} onClick={()=>setSelected(i)} aria-label={'Configure '+s.title}>{i===5?'View':'Configure'}</Button></div>)}</div>}
+ {data&&<div className="am-settings-list">{settingsSections.map((s,i)=><div className="am-settings-row" key={s.title}><span className="am-settings-row-icon"><Box size={19}/></span><div className="am-settings-row-copy"><strong>{s.title}</strong><small className="ui-supporting-text">{s.description}</small></div><Button disabled={loading} onClick={()=>setSelected(i)} aria-label={'Configure '+s.title}>{i===5?'View':'Configure'}</Button></div>)}</div>}
  <div className="am-table-footer">Only System Administrators may alter global system configuration; all changes are audited.</div>
  {section&&data&&<SettingDialog key={selected+'-'+generation} section={section} data={data} close={()=>setSelected(null)} saved={settings=>setData(d=>d?{...d,settings}:d)} reload={()=>void load()}/>}
  </>;

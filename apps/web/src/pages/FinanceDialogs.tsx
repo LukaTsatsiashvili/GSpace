@@ -22,7 +22,7 @@ function useFinanceEscape(close: () => void) {
 
 function ModalHeader({id,eyebrow,title,subtitle,close}: {id:string;eyebrow:string;title:string;subtitle:string;close:()=>void}) {
   return <header className="fn-dialog-header"><div><Badge tone="blue">{eyebrow}</Badge>
-    <h2 id={id}>{title}</h2><p>{subtitle}</p></div>
+    <h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p></div>
     <button type="button" className="fn-dialog-close" aria-label="Close dialog" onClick={close}><X size={17}/></button>
   </header>;
 }
@@ -34,7 +34,7 @@ function Field({name,required=false,children}: {name:string;required?:boolean;ch
 }
 function NoticeContent({title,description,close}: {title:string;description:string;close:()=>void}) {
   return <section className="fn-notice" role="alertdialog" aria-modal="true" aria-labelledby="fn-notice-title" onMouseDown={e=>e.stopPropagation()}>
-    <span className="fn-notice-icon"><Check size={23}/></span><h2 id="fn-notice-title">{title}</h2><p>{description}</p>
+    <span className="fn-notice-icon"><Check size={23}/></span><h2 id="fn-notice-title">{title}</h2><p className="ui-supporting-text">{description}</p>
     <Button variant="primary" onClick={close}>Got it</Button>
   </section>;
 }
@@ -58,7 +58,7 @@ function FilePicker({files,onAdd,onRemove}: {files:File[];onAdd:(items:FileList|
     {files.length ? <div className="fn-chosen-files">{files.map((file,index)=><div key={file.name+':'+index}>
       <FileText size={15}/><span>{file.name}</span><button type="button" aria-label={'Remove '+file.name}
         onClick={()=>onRemove(index)}><X size={15}/></button></div>)}</div>
-      : <p className="fn-muted-note">No files selected</p>}
+      : <p className="fn-muted-note ui-supporting-text">No files selected</p>}
   </>;
 }
 
@@ -102,14 +102,14 @@ export function FinanceAssetDrawer({record,close,onRecordPayment}: {record:Finan
               {label:'Accumulated depreciation',value:money(record.depreciation,record.currency)},
               {label:'Estimated book value',value:money(bookValue(record),record.currency)}
             ]}/>
-            <p className="fn-muted-note">Management estimate only. This does not represent statutory or tax accounting.</p>
+            <p className="fn-muted-note ui-supporting-text">Management estimate only. This does not represent statutory or tax accounting.</p>
           </section>
           <section className="fn-dialog-section"><h3>Purchase documents</h3><div className="fn-document-list">
             {record.documents.map(name=><button className="fn-document" type="button" key={name}
               onClick={()=>setNotice('This document is a sample attachment reference. '+name+' cannot be downloaded until authenticated file storage is connected.')}>
               <FileText size={18}/><span><strong>{name}</strong><small>Sample attachment reference</small></span></button>)}
           </div></section>
-          <section className="fn-dialog-section"><h3>Correction & audit</h3><p className="fn-info-banner">
+          <section className="fn-dialog-section"><h3>Correction & audit</h3><p className="fn-info-banner ui-supporting-text">
             Only users with financial edit permission may correct recorded costs. A written reason and audit trail are mandatory; earlier values stay in history.
           </p></section>
         </> : <>
@@ -120,7 +120,7 @@ export function FinanceAssetDrawer({record,close,onRecordPayment}: {record:Finan
             <div className="fn-full"><Field name="Correction reason" required><Textarea aria-label="Correction reason" rows={4}
               placeholder="Explain why this value needs correction..." value={reason} onChange={e=>{setReason(e.target.value);setError('');}}/></Field></div>
           </div>
-          <p className="fn-info-banner">Historical values and the reason for any correction must be recorded in an audit trail. This action is a preview only.</p>
+          <p className="fn-info-banner ui-supporting-text">Historical values and the reason for any correction must be recorded in an audit trail. This action is a preview only.</p>
         </>}
         {error && <p className="fn-error" role="alert">{error}</p>}
       </div>
@@ -149,7 +149,7 @@ export function OperatingExpenseDrawer({item,close}: {item:OperatingExpense;clos
         {label:'Amount',value:money(item.amount,item.currency)},{label:'Status',value:item.status},
         {label:'Branch',value:item.branch},{label:'Date',value:item.date}
       ]}/>
-      <p className="fn-info-banner">Related {item.type.toLowerCase()} costs can be traced back to the resource or license history after production integration.</p>
+      <p className="fn-info-banner ui-supporting-text">Related {item.type.toLowerCase()} costs can be traced back to the resource or license history after production integration.</p>
     </div>
     <footer className="fn-dialog-footer fn-footer-right"><Button variant="primary" onClick={close}>Close</Button></footer>
   </aside></div>;
@@ -212,7 +212,7 @@ export function RecordPaymentDialog({close,initialRecord}: {close:()=>void;initi
             {label:'Amount',value:money(Number(amount),currency)},
             {label:'Source',value:source}
           ]}/>
-          <p className="fn-info-banner">Preview only. Nothing will be written to a production database or payment provider.</p>
+          <p className="fn-info-banner ui-supporting-text">Preview only. Nothing will be written to a production database or payment provider.</p>
         </> : <>
           <div className="fn-form-grid fn-payment-fields">
             <Field name="Invoice / purchase">
@@ -240,7 +240,7 @@ export function RecordPaymentDialog({close,initialRecord}: {close:()=>void;initi
                 options={['Bank transfer','Cash','Card','Other']} onChange={setSource}/>
             </Field>
           </div>
-          <p className="fn-info-banner">Payment records are informational: no funds are transferred and no bank account is connected.</p>
+          <p className="fn-info-banner ui-supporting-text">Payment records are informational: no funds are transferred and no bank account is connected.</p>
           {error && <p className="fn-error" role="alert">{error}</p>}
         </>}
       </div>
@@ -285,7 +285,7 @@ export function DepreciationPolicyDialog({close}: {close:()=>void}) {
         <Field name="Depreciation begins"><Select label="Depreciation begins" options={['Acquisition month','Following month']}
           value={startRule} onChange={setStartRule}/></Field>
       </div>
-      <p className="fn-info-banner">Management estimates only. The preview does not calculate statutory depreciation or update financial records.</p>
+      <p className="fn-info-banner ui-supporting-text">Management estimates only. The preview does not calculate statutory depreciation or update financial records.</p>
       {error && <p className="fn-error" role="alert">{error}</p>}
     </div>
     <footer className="fn-dialog-footer"><Button onClick={close}>Back</Button><span className="fn-footer-spacer"/>
@@ -333,7 +333,7 @@ export function NewExpenseDialog({close}: {close:()=>void}) {
         {label:'Type',value:type},{label:'Related resource',value:resource},
         {label:'Expense date',value:date||'Not specified'},{label:'Documents',value:files.length+' selected'}
       ]}/>
-      <p className="fn-info-banner">Preview only. Nothing will be written to a production database or payment provider.</p>
+      <p className="fn-info-banner ui-supporting-text">Preview only. Nothing will be written to a production database or payment provider.</p>
     </> : <>
       <div className="fn-form-grid">
         <Field name="Expense name" required><Input aria-label="Expense name" placeholder="e.g. Laptop battery replacement" value={name}
@@ -354,12 +354,12 @@ export function NewExpenseDialog({close}: {close:()=>void}) {
       <section className="fn-dialog-section"><h3>Invoice / receipt</h3>
         <FilePicker files={files} onAdd={addFiles} onRemove={index=>setFiles(current=>current.filter((_,i)=>i!==index))}/>
       </section>
-      <p className="fn-info-banner">Expenses are linked to resource history and remain subject to financial permissions and audit.</p>
+      <p className="fn-info-banner ui-supporting-text">Expenses are linked to resource history and remain subject to financial permissions and audit.</p>
       {error && <p className="fn-error" role="alert">{error}</p>}
     </>}</div>
     <footer className="fn-dialog-footer">
       {review?<Button onClick={()=>{setReview(false);body.current?.scrollTo(0,0);}}>Back to edit</Button>
-        :<span className="fn-footer-hint">Sample-only action</span>}
+        :<span className="fn-footer-hint ui-supporting-text">Sample-only action</span>}
       <span className="fn-footer-spacer"/>
       <Button variant="primary" onClick={()=>review?setNotice(true):next()}>{review?'Confirm preview':'Review expense'} <ArrowRight size={15}/></Button>
     </footer>

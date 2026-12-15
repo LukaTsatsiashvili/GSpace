@@ -44,7 +44,7 @@ export default function ResourceAssignments({ resourceId }: { resourceId: string
   if (loading) return <div className="rs-tab-empty"><ClipboardList size={24}/>
     <strong>Loading assignments...</strong></div>;
   if (error) return <div className="rs-tab-empty" role="alert"><ClipboardList size={24}/>
-    <strong>Could not load assignments</strong><p>{error}</p>
+    <strong>Could not load assignments</strong><p className="ui-supporting-text">{error}</p>
     <Button onClick={() => setReload(value => value + 1)}>Retry</Button></div>;
   if (!history) return null;
 
@@ -60,14 +60,14 @@ export default function ResourceAssignments({ resourceId }: { resourceId: string
           <div><dt>Issued</dt><dd>{showDate(history.current.issuedAt)}</dd></div>
           <div><dt>Return due</dt><dd>{showDate(history.current.returnDue)}</dd></div>
         </dl>
-      </div> : <p className="rs-muted">No active handover. Historical assignments are shown below.</p>}
+      </div> : <p className="rs-muted ui-supporting-text">No active handover. Historical assignments are shown below.</p>}
     </section>
 
     <section className="rs-detail-section">
       <h4>Assignment history ({history.total})</h4>
       {!history.assignments.length ? <div className="rs-tab-empty">
         <ClipboardList size={25}/><strong>No assignments recorded</strong>
-        <p>This resource has not yet been issued to an employee.</p>
+        <p className="ui-supporting-text">This resource has not yet been issued to an employee.</p>
       </div> : <div className="rs-assignment-history">
         {history.assignments.map(item => <article className="rs-assignment-entry" key={item.itemId}>
           <div className="rs-assignment-entry-head">
@@ -87,8 +87,8 @@ export default function ResourceAssignments({ resourceId }: { resourceId: string
             {item.returnRequestedAt && <div><dt>Return requested</dt><dd>{showDate(item.returnRequestedAt)}</dd></div>}
             {item.returnedAt && <div><dt>Returned at</dt><dd>{showDate(item.returnedAt)}</dd></div>}
           </dl>
-          {item.notes && <p className="rs-assignment-note"><strong>Handover notes:</strong> {item.notes}</p>}
-          {item.receiptNotes && <p className="rs-assignment-note"><strong>Receipt notes:</strong> {item.receiptNotes}</p>}
+          {item.notes && <p className="rs-assignment-note ui-supporting-text"><strong>Handover notes:</strong> {item.notes}</p>}
+          {item.receiptNotes && <p className="rs-assignment-note ui-supporting-text"><strong>Receipt notes:</strong> {item.receiptNotes}</p>}
           {item.evidence && <p className="rs-assignment-evidence">
             Photo attached: {item.evidence.filename} (viewable from Assignments)</p>}
           {item.events.length > 0 && <ol className="rs-assignment-events">
@@ -99,7 +99,7 @@ export default function ResourceAssignments({ resourceId }: { resourceId: string
           </ol>}
         </article>)}
       </div>}
-      {history.truncated && <p className="rs-muted">Showing the latest 100 assignment entries.</p>}
+      {history.truncated && <p className="rs-muted ui-supporting-text">Showing the latest 100 assignment entries.</p>}
     </section>
   </div>;
 }

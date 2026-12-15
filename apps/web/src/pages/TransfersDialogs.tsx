@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Box, Check, ClipboardCheck, X } from 'lucide-react';
-import { Badge, Button, Checkbox, Input, Select, Textarea } from '../components/ui';
+import { Badge, Button, Checkbox, CheckboxRow, Input, Select, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { api, type Lookups, type Transfer } from './transfers-data';
 
@@ -27,7 +27,7 @@ function DialogHeading({ eyebrow, title, subtitle, close, id }: {
 }) {
   return <header className="tr-modal-heading"><div>
     <Badge tone="blue">{eyebrow}</Badge>
-    <h2 id={id}>{title}</h2><p>{subtitle}</p>
+    <h2 id={id}>{title}</h2><p className="ui-supporting-text">{subtitle}</p>
   </div><button type="button" className="tr-icon-close" aria-label="Close dialog" onClick={close}><X size={17}/></button></header>;
 }
 
@@ -41,7 +41,7 @@ function AssetLine({ item, badge }: { item: { id: string; name: string }; badge:
 
 export function TransferPreviewMessage({ title, description, close }: { title: string; description: string; close: () => void }) {
   return <div className="tr-preview-overlay" onMouseDown={close}><section role="alertdialog" aria-modal="true" aria-labelledby="tr-preview-title" className="tr-preview-box" onMouseDown={event => event.stopPropagation()}>
-    <span className="tr-preview-check"><ClipboardCheck size={23}/></span><h3 id="tr-preview-title">{title}</h3><p>{description}</p><Button variant="primary" onClick={close}>Got it</Button>
+    <span className="tr-preview-check"><ClipboardCheck size={23}/></span><h3 id="tr-preview-title">{title}</h3><p className="ui-supporting-text">{description}</p><Button variant="primary" onClick={close}>Got it</Button>
   </section></div>;
 }
 
@@ -110,9 +110,9 @@ export function NewTransferDialog({ close,lookups,onChanged }: { close: () => vo
               <span><strong>{item.name}</strong><small>{item.assetCode} · {item.condition} · {item.location}</small></span><Box size={17}/>
             </label>) : <div className="tr-no-assets">No eligible physical resources are available for this location.</div>}</div>
           </section>
-          {chosen.some(item=>item.condition==='Poor')&&<p className="tr-info-hint">Poor-condition resources require documented justification. Damaged resources require assessment outside the standard transfer workflow.</p>}
+          {chosen.some(item=>item.condition==='Poor')&&<p className="tr-info-hint ui-supporting-text">Poor-condition resources require documented justification. Damaged resources require assessment outside the standard transfer workflow.</p>}
           <FormField label="Transfer reason" required><Textarea rows={3} placeholder="Why are these resources being moved?" value={reason} onChange={event => { setReason(event.target.value); setError(''); }}/></FormField>
-          <p className="tr-info-hint">Bulk transfers are supported. Recipients accept each resource separately and any rejected item is recorded for follow-up in the transfer workflow.</p>
+          <p className="tr-info-hint ui-supporting-text">Bulk transfers are supported. Recipients accept each resource separately and any rejected item is recorded for follow-up in the transfer workflow.</p>
           {error && <p className="tr-error" role="alert">{error}</p>}
         </> : <>
           <div className="tr-review-fields">
@@ -122,8 +122,8 @@ export function NewTransferDialog({ close,lookups,onChanged }: { close: () => vo
           <section className="tr-review-section"><h3>Selected resources</h3><div className="tr-resource-review-list">
             {chosen.map(item => <AssetLine key={item.id} item={{id:item.assetCode,name:item.name}} badge="Requires receipt"/>)}
           </div></section>
-          <section className="tr-review-section"><h3>Reason</h3><p className="tr-review-reason">{reason}</p></section>
-          <p className="tr-info-hint">Creating reserves the selected resources; dispatch is a separate action.</p>
+          <section className="tr-review-section"><h3>Reason</h3><p className="tr-review-reason ui-supporting-text">{reason}</p></section>
+          <p className="tr-info-hint ui-supporting-text">Creating reserves the selected resources; dispatch is a separate action.</p>
         </>}
       </div>
       <footer className="tr-modal-footer">
@@ -169,14 +169,14 @@ export function TransferReceiptDialog({ transfer, close,onChanged }: { transfer:
         </div>
         {decisions[item.id] === 'Report issue' && !preview && <div className="tr-evidence"><label htmlFor={'tr-evidence-' + item.id}>Photo evidence (required for damage)</label>
           <Input id={'tr-evidence-' + item.id} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setFiles(p => ({ ...p, [item.id]: event.target.files?.[0] }))}/>
-          <Checkbox checked={!!damage[item.id]} onChange={()=>setDamage(p=>({...p,[item.id]:!p[item.id]}))}/> Damaged<small>JPEG, PNG or WebP, max 2 MB.</small></div>}
+          <CheckboxRow checked={!!damage[item.id]} onChange={()=>setDamage(p=>({...p,[item.id]:!p[item.id]}))}>Damaged</CheckboxRow><small className="ui-supporting-text">JPEG, PNG or WebP, max 2 MB.</small></div>}
         {preview && files[item.id] && <small className="tr-evidence-name">Selected photo: {files[item.id]?.name}</small>}
       </div>)}</div>
-      {preview ? <p className="tr-info-hint">Confirm to save decisions; deferred items remain pending.</p> : <>
-        <p className="tr-info-hint">Only a complete item-by-item acceptance can close the transfer. Reported issues require further manager review.</p>
+      {preview ? <p className="tr-info-hint ui-supporting-text">Confirm to save decisions; deferred items remain pending.</p> : <>
+        <p className="tr-info-hint ui-supporting-text">Only a complete item-by-item acceptance can close the transfer. Reported issues require further manager review.</p>
         <FormField label="Notes (required for issues and resolution)"><Textarea rows={3} placeholder="Add context about the received items" value={notes} onChange={event => setNotes(event.target.value)}/></FormField>
       </>}
-      {preview && notes.trim() && <p className="tr-review-reason">{notes}</p>}
+      {preview && notes.trim() && <p className="tr-review-reason ui-supporting-text">{notes}</p>}
     </div>
     <footer className="tr-modal-footer"><Button onClick={() => preview ? setPreview(false) : close()}>{preview ? 'Back to edit' : 'Back'}</Button>
       <Button variant="primary" disabled={busy} onClick={() => preview ? void submit() : setPreview(true)}>{preview ? 'Confirm receipt' : 'Review receipt'} <ArrowRight size={14}/></Button>
@@ -225,7 +225,7 @@ export function TransferDetails({ transfer, close, onReceipt,onChanged }: { tran
         <section className="tr-details-section"><h3>Activity history</h3><ol className="tr-activity">
           {transfer.activity.map(item => <li key={item.title+item.date}><strong>{item.title}</strong><small>{new Date(item.date).toLocaleString()} {item.notes}</small></li>)}
         </ol></section>
-        <p className="tr-info-hint">A transfer is closed only when the recipient confirms every resource. Partial acceptance keeps remaining items pending.</p>
+        <p className="tr-info-hint ui-supporting-text">A transfer is closed only when the recipient confirms every resource. Partial acceptance keeps remaining items pending.</p>
       </div>
       <div className="tr-details-section">{action&&<><strong>Confirm {action}</strong><Textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Reason / note"/><Button disabled={busy} onClick={()=>void apply()}>Confirm</Button><Button onClick={()=>setAction('')}>Back</Button></>}</div><footer className="tr-drawer-footer">{!action&&<>{transfer.actions.approve&&<><Button onClick={()=>setAction('approve')}>Approve</Button><Button onClick={()=>setAction('reject')}>Reject</Button></>}{transfer.actions.dispatch&&<Button onClick={()=>setAction('dispatch')}>Dispatch</Button>}{transfer.actions.arrive&&<Button onClick={()=>setAction('arrive')}>Record arrival</Button>}{transfer.actions.cancel&&<Button onClick={()=>setAction('cancel')}>Cancel transfer</Button>}</>}<Button onClick={close}>Close</Button>{actionVisible && <Button variant="primary" onClick={onReceipt}>Review receipt <ArrowRight size={15}/></Button>}</footer>
     </aside>

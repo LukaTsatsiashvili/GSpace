@@ -34,7 +34,7 @@ function AssetTable({items, open}: {items: FinancialAsset[]; open: (item: Financ
   </table></div>;
 }
 function SectionHeading({title,subtitle,actions}: {title: string; subtitle?: string; actions?: ReactNode}) {
-  return <div className="fn-section-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{actions}</div>;
+  return <div className="fn-section-heading"><div><h2>{title}</h2>{subtitle && <p className="ui-supporting-text">{subtitle}</p>}</div>{actions}</div>;
 }
 export default function FinancePage() {
   const [tab,setTab] = useState<FinanceTab>('Overview');
@@ -184,7 +184,7 @@ export default function FinancePage() {
         </div>
         <div className="fn-export-panel"><div className="fn-section-heading"><h2>Reports & exports</h2>
           <Button icon={<ArrowDownToLine size={16}/>} onClick={exportPreview}>Export report</Button></div>
-          <p>Slice by branch, category, supplier, resource and period. Excel / CSV / PDF exports are planned for production.</p>
+          <p className="ui-supporting-text">Slice by branch, category, supplier, resource and period. Excel / CSV / PDF exports are planned for production.</p>
         </div>
       </>}
     </Card>

@@ -1,10 +1,11 @@
-import { openCustodyStates, openMaintenanceStates } from '../services/lifecycle-states.js';
+import { openCustodyStates, openMaintenanceStates, openTransferStates } from '../services/lifecycle-states.js';
 import { Prisma, type Resource } from '@prisma/client';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
 import { principal, requireAuth, requirePermission, type AuthPrincipal } from '../security/auth.js';
 import { resourceDepartmentScope, departmentIds, departmentManager } from '../security/department-scope.js';
+import { canLoginUser, effectivePermissions, leadAccessInclude, leadDepartments } from '../security/organization-policy.js';
 const router=Router();
 const active=openMaintenanceStates();
 const central=(a:AuthPrincipal)=>['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(a.roleKey);
@@ -33,16 +34,41 @@ async function log(t:Prisma.TransactionClient,a:AuthPrincipal,r:Row,action:strin
 async function resourceLog(t:Prisma.TransactionClient,a:AuthPrincipal,r:Resource,action:string,status:string,condition:string){await t.resourceAuditEvent.create({data:{resourceId:r.id,assetCode:r.assetCode,actorId:a.userId,actorName:a.fullName,action,before:{status:r.status,condition:r.condition},after:{status,condition}}});}
 async function lock(t:Prisma.TransactionClient,rid:string){await t.$queryRaw`SELECT "id" FROM "Resource" WHERE "id"=${rid} FOR UPDATE`;}
 async function load(t:Prisma.TransactionClient,a:AuthPrincipal,key:string){const r=await t.maintenanceIncident.findFirst({where:{id:key,...incidentScope(a)},include});check(r,'Incident not found',404);await lock(t,r.resourceId);return r;}
-async function current(t:Prisma.TransactionClient,r:Resource){const items=await t.assignmentItem.findMany({where:{resourceId:r.id,status:{in:openCustodyStates()}},include:{assignment:{include:{recipient:true}}}});if(r.status==='AVAILABLE'){check(!items.length,'Asset custody requires reconciliation');return null;}check(r.status==='ASSIGNED'&&items.length===1&&['ACCEPTED','ISSUE_REPORTED'].includes(items[0].status)&&items[0].assignment.recipient.active&&items[0].assignment.recipient.branchId===r.branchId&&(!r.departmentId||items[0].assignment.recipient.departmentId===r.departmentId),'Finish pending handover or reconcile custody first');return items[0].id;}
-const userSelect={id:true,fullName:true,branchId:true,departmentId:true,role:{select:{key:true,grants:{select:{permission:{select:{key:true}}}}}},ledDepartments:{where:{active:true},select:{id:true,branchId:true}}} satisfies Prisma.UserSelect;
-type Person=Prisma.UserGetPayload<{select:typeof userSelect}>;
-function eligible(p:Person,r:{branchId:string;departmentId:string|null}){return p.role.key!=='EMPLOYEE'&&p.role.grants.some(g=>g.permission.key==='maintenance.manage')&&(['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(p.role.key)||p.branchId===r.branchId&&(p.role.key!=='DEPARTMENT_LEAD'||p.ledDepartments.some(d=>d.id===r.departmentId&&d.branchId===r.branchId)));}
-async function assignee(t:Prisma.TransactionClient,key:string,r:Resource){const p=await t.user.findFirst({where:{id:key,active:true,role:{active:true}},select:userSelect});check(p&&eligible(p,r),'Choose an eligible active service assignee',400);return p;}
+const custodyInclude={where:{status:{in:openCustodyStates()}},include:{assignment:{include:{recipient:true}}}} satisfies NonNullable<Exclude<Prisma.ResourceInclude['assignmentItems'],boolean>>;
+type CustodyResource=Prisma.ResourceGetPayload<{include:{assignmentItems:typeof custodyInclude}}>;
+function custodyState(r:Pick<Resource,'status'|'branchId'|'departmentId'>,items:CustodyResource['assignmentItems'],allowLegacyReportedIssue=false):{eligible:boolean;itemId:string|null}{
+ if(r.status==='AVAILABLE')return {eligible:items.length===0,itemId:null};
+ const item=items[0];
+ const eligible=r.status==='ASSIGNED'&&items.length===1&&!!item&&(item.status==='ACCEPTED'||allowLegacyReportedIssue&&item.status==='ISSUE_REPORTED')&&item.assignment.recipient.active&&item.assignment.recipient.branchId===r.branchId&&item.assignment.recipient.departmentId===r.departmentId;
+ return {eligible,itemId:eligible?item.id:null};
+}
+async function current(t:Prisma.TransactionClient,r:Resource,allowLegacyReportedIssue=false){
+ const items=await t.assignmentItem.findMany({where:{resourceId:r.id,status:{in:openCustodyStates()}},include:{assignment:{include:{recipient:true}}}});
+ const c=custodyState(r,items,allowLegacyReportedIssue);
+ check(c.eligible,'Finish pending handover or reconcile custody first');
+ return c.itemId;
+}
+const userInclude={branch:true,role:{include:{grants:{include:{permission:true}}}},ledDepartments:leadAccessInclude} satisfies Prisma.UserInclude;
+type Person=Prisma.UserGetPayload<{include:typeof userInclude}>;
+function eligible(p:Person,r:{branchId:string;departmentId:string|null}){
+ return !['EMPLOYEE','AUDITOR'].includes(p.role.key)&&canLoginUser(p)&&effectivePermissions(p,p.role.grants.map(g=>g.permission.key)).includes('maintenance.manage')&&
+ (['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(p.role.key)||p.branchId===r.branchId&&(p.role.key!=='DEPARTMENT_LEAD'||p.departmentId===r.departmentId&&leadDepartments(p).includes(r.departmentId??'')));
+}
+async function assignee(t:Prisma.TransactionClient,key:string,r:Resource){
+ const p=await t.user.findUnique({where:{id:key},include:userInclude});
+ check(p&&eligible(p,r),'Choose an eligible active service assignee',400);
+ return p;
+}
+async function verifyAssignee(t:Prisma.TransactionClient,r:Row){
+ const p=r.assigneeId?await t.user.findUnique({where:{id:r.assigneeId},include:userInclude}):null;
+ check(p&&eligible(p,r.resource),'Service assignee requires review; reassign to an eligible person first');
+}
 function writable(r:Row){check(r.resource.branch.active&&(!r.resource.department||r.resource.department.active&&r.resource.department.branchId===r.resource.branchId),'Resource location requires review');}
 async function report(t:Prisma.TransactionClient,a:AuthPrincipal,v:{resourceId:string;issue:string;priority:string;description:string;files:ReturnType<typeof evidence>;scheduleId?:string;assignee?:Person}){
  await lock(t,v.resourceId);
  const r=await t.resource.findFirst({where:{AND:[scope(a),{id:v.resourceId,resourceType:'Physical Asset',branch:{active:true},status:{in:['AVAILABLE','ASSIGNED']}}]},include:resourceInclude});check(r,'Select an eligible resource',400);check(!r.department||r.department.active&&r.department.branchId===r.branchId,'Resource location requires review');
  check(!await t.maintenanceIncident.findFirst({where:{resourceId:r.id,status:{in:active}}}),'Resource already has an active incident');
+ check(!await t.branchTransferItem.findFirst({where:{resourceId:r.id,transfer:{status:{in:openTransferStates()}}}}),'Finish the open transfer in its source workflow first');
  const custodyItemId=await current(t,r);check(v.issue!=='Damage'||v.files.length,'Damage requires a photo',400);
  // Touch resource under lock so concurrent serializable custody transactions conflict.
  await t.resource.update({where:{id:r.id},data:{updatedAt:new Date()}});
@@ -54,16 +80,18 @@ router.get('/',run(async(_req,res)=>{
  const a=principal(res);check(a.roleKey!=='EMPLOYEE','Access denied',403);
  const [rows,resources,schedules,people]=await Promise.all([
  db.maintenanceIncident.findMany({where:incidentScope(a),include,orderBy:{number:'desc'}}),
- db.resource.findMany({where:{AND:[scope(a),{resourceType:'Physical Asset',branch:{active:true},status:{in:['AVAILABLE','ASSIGNED']},maintenanceIncidents:{none:{status:{in:active}}}}]},select:{id:true,name:true,assetCode:true,branchId:true,departmentId:true},orderBy:{name:'asc'}}),
+ db.resource.findMany({where:{AND:[scope(a),{resourceType:'Physical Asset',branch:{active:true},OR:[{departmentId:null},{department:{active:true}}],status:{in:['AVAILABLE','ASSIGNED']},maintenanceIncidents:{none:{status:{in:active}}},transferItems:{none:{transfer:{status:{in:openTransferStates()}}}}}]},include:{assignmentItems:custodyInclude,department:{select:{branchId:true}}},orderBy:{name:'asc'}}),
  db.maintenanceSchedule.findMany({where:{resource:scope(a)},include:{resource:{select:{name:true,assetCode:true,branchId:true,departmentId:true}},incidents:{where:{status:{in:active}},select:{id:true}}},orderBy:{nextDue:'asc'}}),
- db.user.findMany({where:{active:true,role:{active:true},OR:[{role:{key:{in:['SYSTEM_ADMIN','COMPANY_ADMIN']}}},...(central(a)?[{}]:[{branchId:a.branchId}])]},select:userSelect,orderBy:{fullName:'asc'}})
+ db.user.findMany({where:{active:true,role:{active:true},OR:[{role:{key:{in:['SYSTEM_ADMIN','COMPANY_ADMIN']}}},...(central(a)?[{}]:[{branchId:a.branchId}])]},include:userInclude,orderBy:{fullName:'asc'}})
  ]);
  const locations=[...resources,...rows.map(r=>r.resource),...schedules.map(s=>s.resource)];
- res.json({incidents:rows.map(r=>view(r,a)),resources,schedules:schedules.map(s=>({id:s.id,resourceId:s.resourceId,resource:s.resource.name,assetCode:s.resource.assetCode,task:s.task,frequency:s.frequency,customDays:s.customDays,ownerId:s.ownerId,owner:s.ownerName,nextDue:s.nextDue.toISOString().slice(0,10),active:s.active,incidentId:s.incidents[0]?.id??null,branchId:s.resource.branchId,departmentId:s.resource.departmentId})),people:people.filter(p=>locations.some(r=>eligible(p,r))).map(p=>({id:p.id,name:p.fullName,branchId:p.branchId,departmentIds:p.role.key==='DEPARTMENT_LEAD'?p.ledDepartments.map(d=>d.id):null,central:['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(p.role.key)})),userId:a.userId,canExport:a.permissions.includes('reports.export'),canCost:canCost(a),canEditCost:canCost(a)&&a.permissions.includes('finance.edit')});
+ const reportable=resources.filter(r=>(!r.department||r.department.branchId===r.branchId)&&custodyState(r,r.assignmentItems).eligible).map(({id,name,assetCode,branchId,departmentId})=>({id,name,assetCode,branchId,departmentId}));
+ res.json({incidents:rows.map(r=>({...view(r,a),assigneeNeedsReview:['In progress','Resolved'].includes(r.status)&&!people.some(p=>p.id===r.assigneeId&&eligible(p,r.resource))})),resources:reportable,schedules:schedules.map(s=>({id:s.id,resourceId:s.resourceId,resource:s.resource.name,assetCode:s.resource.assetCode,task:s.task,frequency:s.frequency,customDays:s.customDays,ownerId:s.ownerId,owner:s.ownerName,nextDue:s.nextDue.toISOString().slice(0,10),active:s.active,incidentId:s.incidents[0]?.id??null,branchId:s.resource.branchId,departmentId:s.resource.departmentId})),people:people.filter(p=>locations.some(r=>eligible(p,r))).map(p=>({id:p.id,name:p.fullName,branchId:p.branchId,departmentIds:p.role.key==='DEPARTMENT_LEAD'?leadDepartments(p).filter(id=>id===p.departmentId):null,central:['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(p.role.key)})),userId:a.userId,canExport:a.permissions.includes('reports.export'),canCost:canCost(a),canEditCost:canCost(a)&&a.permissions.includes('finance.edit')});
 }));
 router.post('/',run(async(req,res)=>{const a=principal(res),v=z.object({resourceId:id,issue,priority,description:note,photos}).strict().parse(req.body);const files=evidence(v.photos);const r=await tx(t=>report(t,a,{...v,files}));res.status(201).json({id:r.id});}));
 const action=z.discriminatedUnion('action',[
  z.object({action:z.literal('start'),assigneeId:id,channel:z.enum(['Internal team','External provider']),provider:z.string().trim().max(160),estimatedCost:money,estimatedCurrency:currency.optional(),note,updated:z.string().datetime()}).strict(),
+ z.object({action:z.literal('reassign'),assigneeId:id,note,updated:z.string().datetime()}).strict(),
  z.object({action:z.literal('resolve'),condition,notes:note,found:z.boolean().default(false),actualCost:money,currency:currency.optional(),photos,updated:z.string().datetime()}).strict(),
  z.object({action:z.enum(['close','reopen','cancel']),note,updated:z.string().datetime()}).strict()
 ]);
@@ -73,13 +101,19 @@ router.post('/:id/action',run(async(req,res)=>{
  const a=principal(res),key=id.parse(req.params.id),v=action.parse(req.body);
  await tx(async t=>{const r=await load(t,a,key);writable(r);check(r.updatedAt.toISOString()===v.updated,'Incident changed; refresh and retry');
  if(v.action==='start'){
-  check(r.status==='Open'&&r.resource.status===r.previousStatus,'Incident is not ready to start');check(await current(t,r.resource)===r.custodyItemId,'Custody changed');
+  check(r.status==='Open'&&r.resource.status===r.previousStatus,'Incident is not ready to start');check(await current(t,r.resource,true)===r.custodyItemId,'Custody changed');
   const p=await assignee(t,v.assigneeId,r.resource);check(v.channel!=='External provider'||v.provider,'Provider is required',400);
   const cost=amount(a,v.estimatedCost,v.estimatedCurrency);
   await t.maintenanceIncident.update({where:{id:r.id},data:{status:'In progress',assigneeId:p.id,assigneeName:p.fullName,channel:v.channel,provider:v.provider,estimatedCost:cost,estimatedCurrency:cost===null?null:v.estimatedCurrency}});
   await t.resource.update({where:{id:r.resourceId},data:{status:'IN_MAINTENANCE'}});await resourceLog(t,a,r.resource,'MAINTENANCE_STARTED','IN_MAINTENANCE',r.resource.condition);await log(t,a,r,'STARTED',v.note);
+ }else if(v.action==='reassign'){
+  check(['In progress','Resolved'].includes(r.status)&&r.resource.status==='IN_MAINTENANCE','Only active service responsibilities can be reassigned');
+  const p=await assignee(t,v.assigneeId,r.resource);check(p.id!==r.assigneeId,'Choose a different service assignee',400);
+  await t.maintenanceIncident.update({where:{id:r.id},data:{assigneeId:p.id,assigneeName:p.fullName}});
+  await log(t,a,r,'REASSIGNED',(r.assigneeName??'Unassigned')+' → '+p.fullName+' · '+v.note);
  }else if(v.action==='resolve'){
   check(r.status==='In progress'&&r.resource.status==='IN_MAINTENANCE','Incident is not in progress');
+  await verifyAssignee(t,r);
   check(r.issue!=='Lost'||v.found,'Confirm actual recovery before resolving a lost resource',400);
   const cost=amount(a,v.actualCost,v.currency);
   await t.maintenanceIncident.update({where:{id:r.id},data:{status:'Resolved',condition:v.condition,resolution:v.notes,resolvedById:a.userId,resolvedAt:new Date(),...(v.actualCost!==undefined?{actualCost:cost,currency:cost===null?null:v.currency}:{}),evidence:{create:evidence(v.photos)}}});
@@ -87,8 +121,11 @@ router.post('/:id/action',run(async(req,res)=>{
  }else if(v.action==='close'){
   check(r.status==='Resolved'&&r.resource.status==='IN_MAINTENANCE'&&r.condition,'Resolve before closing');
   check(!['Damaged','Poor'].includes(r.condition),'Asset is not serviceable; reopen the incident and reconcile before release');
-  // Same verifier is allowed in a small team; the separate closure confirmation is still audited.
-  check(await current(t,{...r.resource,status:r.previousStatus})===r.custodyItemId,'Custody requires reconciliation');
+  await verifyAssignee(t,r);
+  // Ordinary low-risk verification can be performed separately by the resolver.
+  // Lost recovery always requires another authorized verifier.
+  if(r.issue==='Lost')check(r.resolvedById&&r.resolvedById!==a.userId,'Lost resource recovery requires an independent verifier',403);
+  check(await current(t,{...r.resource,status:r.previousStatus},true)===r.custodyItemId,'Custody requires reconciliation');
   await t.maintenanceIncident.update({where:{id:r.id},data:{status:'Closed',closedAt:new Date()}});
   await t.resource.update({where:{id:r.resourceId},data:{status:r.previousStatus,condition:r.condition}});
   await resourceLog(t,a,r.resource,'MAINTENANCE_CLOSED',r.previousStatus,r.condition);await log(t,a,r,'CLOSED',v.note);
