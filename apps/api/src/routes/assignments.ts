@@ -360,6 +360,7 @@ router.post('/', run(async (req, res) => {
       if (!branch.active) throw Error('INACTIVE_BRANCH');
       const recipient = await tx.user.findUnique({ where: { id: input.recipientId } });
       if (!recipient?.active || recipient.branchId !== branchId || !departmentMatches(actor,recipient.departmentId) || assets.some(x=>x.departmentId!==recipient.departmentId)) throw Error('INVALID_RECIPIENT');
+      if(assets.some(asset=>asset.status!=='AVAILABLE'))throw Error('NOT_AVAILABLE');
       checkIssueCondition(assets,input.notes);
       for (const asset of assets) {
         const updated = await tx.resource.updateMany({
