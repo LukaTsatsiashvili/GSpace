@@ -132,7 +132,7 @@
 .lic-info-banner{background:var(--accent-soft);padding:15px;border-radius:9px;color:var(--text);margin:18px 0 2px}
 .lic-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 13px}
 .lic-field{display:flex;flex-direction:column;gap:8px;min-width:0}
-.lic-field>label{color:var(--text);font-size:11px;font-weight:800}
+.lic-field>label:not(.ui-checkbox-row){color:var(--text);font-size:11px;font-weight:800}
 .lic-field>label>b{color:var(--danger)}
 .lic-field .ui-input,.lic-field .ui-select{font-size:12px}
 .lic-reminder-list{display:grid;gap:9px}
@@ -206,7 +206,5 @@
 .lic-stat>strong{overflow-wrap:anywhere}
 
 /* License form layout: keep shared control styling intact. */
-.lic-release-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:14px}
-.lic-field>.lic-renewal-checkbox{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:36px;min-width:0}
-.lic-renewal-checkbox .ui-checkbox{flex:none}
-.lic-renewal-checkbox span{white-space:nowrap}
+.lic-release-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+

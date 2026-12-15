@@ -22,6 +22,13 @@ export function Checkbox({ className = '', ...props }: Omit<InputHTMLAttributes<
   return <input {...props} type="checkbox" className={`ui-checkbox ${className}`}/>;
 }
 
+/** A standard standalone confirmation/setting: one clickable label, aligned text and control.
+ *  Use Checkbox directly only inside existing custom selectable cards or lists.
+ */
+export function CheckboxRow({ children, className = '', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'children'> & { children: ReactNode }) {
+  return <label className={`ui-checkbox-row ${className}`}><Checkbox {...props}/><span className="ui-supporting-text">{children}</span></label>;
+}
+
 /** Shared numeric control: hide browser steppers and use one thin focus border. */
 export function NumberInput({ className = '', inputMode = 'decimal', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
   return <Input {...props} type="number" inputMode={inputMode} className={`ui-number-input ${className}`}/>;
