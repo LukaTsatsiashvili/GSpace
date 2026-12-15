@@ -38,7 +38,7 @@ export function canOpenModule(id: string, permissions: string[], roleKey: string
     case 'maintenance': return has('maintenance.manage', 'assets.view');
     case 'finance': return has('finance.view');
     case 'reports': return has('reports.export');
-    case 'audit': return ['SYSTEM_ADMIN','AUDITOR'].includes(roleKey) && has('audit.view', 'security.view');
+    case 'audit': return roleKey==='COMPANY_ADMIN'?has('audit.view'):['SYSTEM_ADMIN','AUDITOR'].includes(roleKey)&&has('audit.view','security.view');
     case 'administration': return has('users.manage', 'roles.manage', 'settings.manage');
     default: return false;
   }

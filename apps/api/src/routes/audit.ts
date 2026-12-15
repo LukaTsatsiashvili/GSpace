@@ -20,11 +20,11 @@ const filters=z.object({
 }).strict().refine(v=>!v.from||!v.to||Date.parse(v.from)<Date.parse(v.to),{message:'Invalid date range'});
 type Filters=z.infer<typeof filters>;
 const admin=(a:AuthPrincipal)=>a.roleKey==='SYSTEM_ADMIN';
-const global=(a:AuthPrincipal)=>admin(a)||a.roleKey==='AUDITOR';
+const global=(a:AuthPrincipal)=>['SYSTEM_ADMIN','COMPANY_ADMIN','AUDITOR'].includes(a.roleKey);
 // Historical events do not consistently contain branch scope. Fail closed for
 // all scoped/custom roles instead of inferring historic scope from current users.
-const allowed=(a:AuthPrincipal,c:Category)=>global(a)&&(c==='business'?a.permissions.includes('audit.view'):c==='security'?a.permissions.includes('security.view'):admin(a)&&a.permissions.includes('security.view'));
-const canExport=(a:AuthPrincipal)=>a.permissions.includes('reports.export');
+const allowed=(a:AuthPrincipal,c:Category)=>global(a)&&(c==='business'?a.permissions.includes('audit.view'):c==='security'?(admin(a)||a.roleKey==='AUDITOR')&&a.permissions.includes('security.view'):admin(a)&&a.permissions.includes('security.view'));
+const canExport=(a:AuthPrincipal)=>global(a)&&a.permissions.includes('audit.export');
 router.use(requireAuth,(_req,res,next)=>{
   res.setHeader('Cache-Control','private, no-store');
   if(!global(principal(res))){res.status(403).json({error:{message:'Audit access denied'}});return;}
@@ -155,7 +155,7 @@ router.post('/export',wrap(async(req,res)=>{
     [r.id,r.timestamp.toISOString(),r.actor,r.module,r.action,r.entity,r.entityId,r.branch,r.result,r.severity]);
   const header=f.category==='diagnostics'?['ID','Timestamp UTC','Service','Operation','Code','Severity','HTTP status','Duration ms','Request ID']:
     ['ID','Timestamp UTC','Actor','Module','Action','Entity','Entity ID','Recorded branch (current label)','Result','Severity'];
-  await db.securityAuditEvent.create({data:{action:'AUDIT_EXPORTED',success:true,actorUserId:a.userId,details:JSON.stringify({category:f.category,count:rows.length})}});
+  await db.securityAuditEvent.create({data:{action:'AUDIT_EXPORTED',success:true,actorUserId:a.userId,details:JSON.stringify({category:f.category,count:rows.length,filters:{from:f.from??null,to:f.to??null,result:f.result??null,severity:f.severity??null,eventIdFiltered:!!f.id,searchApplied:!!f.search,moduleFiltered:!!f.module,actionFiltered:!!f.action,actorFiltered:!!f.actor,branchFiltered:!!f.branch}})}});
   res.attachment('gspace-audit-'+f.category+'.csv').type('text/csv').send('\uFEFF'+[header,...values].map(row=>row.map(cell).join(',')).join('\r\n'));
 }));
 router.get('/health',wrap(async(_req,res)=>{
