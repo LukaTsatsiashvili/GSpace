@@ -50,7 +50,7 @@ export function NewTransferDialog({ close,lookups,onChanged }: { close: () => vo
   const label=(b:Lookups['branches'][number])=>[b.businessUnit?.name,b.brand?.name,b.name+' ('+b.code+')'].filter(Boolean).join(' / ');
   const locations=lookups.branches.flatMap(b=>[{branchId:b.id,departmentId:null as string|null,label:label(b)},...lookups.departments.filter(x=>x.branchId===b.id).map(x=>({branchId:b.id,departmentId:x.id,label:label(b)+' / '+x.name}))]);
   const destinations=locations.map(x=>x.label);
-  const sources=locations.filter(x=>(lookups.global||x.branchId===lookups.ownBranchId)&&(!lookups.departmentIds.length||!!x.departmentId&&lookups.departmentIds.includes(x.departmentId))).map(x=>x.label);
+  const sources=locations.filter(x=>(lookups.global||x.branchId===lookups.ownBranchId)&&(!lookups.departmentIds.length||!!x.departmentId&&lookups.departmentIds.includes(x.departmentId))&&(lookups.global||x.departmentId!==null||lookups.branches.find(b=>b.id===x.branchId)?.kind!=='OFFICE')).map(x=>x.label);
   const availableAssets=lookups.assets.map(a=>({...a,location:locations.find(x=>x.branchId===a.branchId&&x.departmentId===a.departmentId)?.label??''}));
   const routes=lookups.canDirect?['Manager approval','Direct dispatch']:['Manager approval'];
   const [step, setStep] = useState<1 | 2>(1);
@@ -76,14 +76,15 @@ export function NewTransferDialog({ close,lookups,onChanged }: { close: () => vo
 
   const choices = useMemo(() => availableAssets.filter(item => item.location === source), [source,lookups]);
   const chosen = availableAssets.filter(item => selected.includes(item.id));
-  const chooseSource = (value: string) => { setSource(value); setSelected([]); setError(''); };
-  const toggle = (id: string) => { setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]); setError(''); };
+  const chooseSource = (value: string) => { setSource(value); setSelected([]); setError(''); if(value===destination){setDestination(destinations.find(d=>d!==value)??'');setRecipient('Select recipient...');} };
+  const toggle = (id: string) => { setSelected(current => current.includes(id) ? current.filter(item => item !== id) : current.length<25?[...current, id]:current); setError(''); };
   const review = () => {
-    if (!origin||!dest||source === destination||(origin.branchId===dest.branchId&&(!origin.departmentId||!dest.departmentId))) { setError('Source and destination locations must be different.'); return; }
+    if (!origin||!dest||(origin.branchId===dest.branchId&&origin.departmentId===dest.departmentId)) { setError('Source and destination locations must be different.'); return; }
     if (!people.some(p=>personLabel(p)===recipient)) { setError('Choose a transfer recipient.'); return; }
     if (selected.length > 25) { setError('Select at most 25 resources.'); return; }
     if (selected.length === 0) { setError('Select at least one resource to transfer.'); return; }
     if (!reason.trim()) { setError('Please provide a transfer reason.'); return; }
+    if(chosen.some(item=>item.condition==='Poor')&&reason.trim().length<10){setError('Explain why the Poor-condition resource is suitable for transfer (at least 10 characters).');return;}
     setError(''); setStep(2); bodyRef.current?.scrollTo({ top: 0 });
   };
 
@@ -98,7 +99,7 @@ export function NewTransferDialog({ close,lookups,onChanged }: { close: () => vo
         {step === 1 ? <>
           <div className="tr-input-grid">
             <FormField label="Source location" required><Select label="Source location" value={source} options={sources} onChange={chooseSource}/></FormField>
-            <FormField label="Destination location" required><Select label="Destination location" value={destination} options={destinations} onChange={value => { setDestination(value); setRecipient('Select recipient...'); setError(''); }}/></FormField>
+            <FormField label="Destination location" required><Select label="Destination location" value={destination} options={destinations.filter(d=>d!==source)} onChange={value => { setDestination(value); setRecipient('Select recipient...'); setError(''); }}/></FormField>
             <FormField label="Recipient" required><Select label="Recipient" value={recipient} options={['Select recipient...', ...people.map(personLabel)]} onChange={value => { setRecipient(value); setError(''); }}/></FormField>
             <FormField label="Approval route"><Select label="Approval route" value={route} options={routes} onChange={setRoute}/></FormField>
           </div>
@@ -106,9 +107,10 @@ export function NewTransferDialog({ close,lookups,onChanged }: { close: () => vo
             <div className="tr-picker-title"><strong>Select resources</strong><small>· {selected.length} selected</small></div>
             <div className="tr-resource-picker">{choices.length ? choices.map(item => <label key={item.id} className={'tr-resource-option ' + (selected.includes(item.id) ? 'selected' : '')}>
               <Checkbox checked={selected.includes(item.id)} onChange={() => toggle(item.id)} aria-label={'Select ' + item.name}/>
-              <span><strong>{item.name}</strong><small>{item.assetCode} · {item.location}</small></span><Box size={17}/>
-            </label>) : <div className="tr-no-assets">No resources are available for this location.</div>}</div>
+              <span><strong>{item.name}</strong><small>{item.assetCode} · {item.condition} · {item.location}</small></span><Box size={17}/>
+            </label>) : <div className="tr-no-assets">No eligible physical resources are available for this location.</div>}</div>
           </section>
+          {chosen.some(item=>item.condition==='Poor')&&<p className="tr-info-hint">Poor-condition resources require documented justification. Damaged resources require assessment outside the standard transfer workflow.</p>}
           <FormField label="Transfer reason" required><Textarea rows={3} placeholder="Why are these resources being moved?" value={reason} onChange={event => { setReason(event.target.value); setError(''); }}/></FormField>
           <p className="tr-info-hint">Bulk transfers are supported. Recipients accept each resource separately and any rejected item is recorded for follow-up in the transfer workflow.</p>
           {error && <p className="tr-error" role="alert">{error}</p>}
