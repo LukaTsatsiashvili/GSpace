@@ -1,8 +1,9 @@
 import { serializableWithRetry as serializable } from '../services/transactions.js';
-import { Prisma, ApprovalRequestStatus, ApprovalReviewStatus } from '@prisma/client';
+import { Prisma, ApprovalRequestStatus, ApprovalReviewStatus, ApprovalFulfillmentType } from '@prisma/client';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
+import { initialFulfillmentStatus } from '../services/approval-fulfillment.js';
 import { canAccessBranch } from '../security/access-policy.js';
 import { principal, requireAuth, type AuthPrincipal } from '../security/auth.js';
 
@@ -38,6 +39,7 @@ const configuration = z.object({
   active: z.boolean().default(true),
   deadlineDays: z.number().int().min(1).max(90).default(3),
   beneficiaryRequired: z.boolean().default(false),
+  fulfillmentType: z.nativeEnum(ApprovalFulfillmentType).optional(),
   fields: z.array(field).max(20),
   steps: z.array(step).min(1).max(10)
 }).strict().superRefine((data, ctx) => {
@@ -193,7 +195,7 @@ async function validateBeneficiary(tx: Prisma.TransactionClient, id: string | nu
 }
 const include = {
   type: { select: { id: true, name: true, code: true } },
-  version: { select: { version: true, fields: true, steps: true, deadlineDays: true, beneficiaryRequired: true } },
+  version: { select: { version: true, fields: true, steps: true, deadlineDays: true, beneficiaryRequired: true, fulfillmentType:true } },
   branch: { select: { id: true, name: true } },
   requester: { select: { id: true, fullName: true } },
   beneficiary: { select: { id: true, fullName: true } },
@@ -210,7 +212,8 @@ function toJson(row: ApprovalRow, actor: Actor) {
   const steps = configSteps(row.version.steps);
   return {
     id: row.id, code: row.code, title: row.title, reason: row.reason,
-    amount: row.amount?.toString() ?? null, status: row.status, currentStep: row.currentStep,
+    amount: row.amount?.toString() ?? null, status: row.status, approvalStatus:row.status,
+    fulfillmentType:row.version.fulfillmentType, fulfillmentStatus:initialFulfillmentStatus(row.status,row.version.fulfillmentType), currentStep: row.currentStep,
     totalSteps: steps.length, steps, values: row.values, fields: row.version.fields,images:row.images,
     typeId: row.typeId, type: row.type.name, typeCode: row.type.code,
     version: row.version.version, requesterId: row.requesterId, requester: row.requester.fullName,
@@ -282,6 +285,7 @@ router.get('/types', run(async (_req, res) => {
     description: t.description, active: t.active, version: t.currentVersion,
     fields: t.versions[0]?.fields ?? [], steps: t.versions[0]?.steps ?? [],
     beneficiaryRequired: t.versions[0]?.beneficiaryRequired ?? false,
+    fulfillmentType:t.versions[0]?.fulfillmentType??'UNCLASSIFIED',
     deadlineDays: t.versions[0]?.deadlineDays ?? 3 })) });
 }));
 router.post('/types', run(async (req, res) => {
@@ -295,7 +299,7 @@ router.post('/types', run(async (req, res) => {
         code: data.code, name: data.name, description: data.description, active: data.active,
         versions: { create: { version: 1, fields: data.fields as Prisma.InputJsonValue,
           steps: data.steps as Prisma.InputJsonValue, deadlineDays: data.deadlineDays,
-          beneficiaryRequired: data.beneficiaryRequired } }
+          beneficiaryRequired: data.beneficiaryRequired, fulfillmentType:data.fulfillmentType??'UNCLASSIFIED' } }
       } });
       await audit(tx, actor, 'TYPE_CREATED', null, '', { typeId: item.id, code: item.code, version: 1 });
       return item;
@@ -314,13 +318,15 @@ router.put('/types/:id', run(async (req, res) => {
       if (!old) throw Error('INVALID_STATE');
       if (old.code !== data.code) throw Error('INVALID_STATE'); // immutable code
       await validateTargets(tx, data.steps);
+      const previous=await tx.approvalTypeVersion.findUniqueOrThrow({where:{typeId_version:{typeId,version:old.currentVersion}}});
       const version = old.currentVersion + 1;
       const changed = await tx.approvalType.updateMany({ where: { id: typeId, currentVersion: old.currentVersion },
         data: { name: data.name, description: data.description, active: data.active, currentVersion: version } });
       if (!changed.count) throw Error('INVALID_STATE');
       await tx.approvalTypeVersion.create({ data: {
         typeId, version, fields: data.fields as Prisma.InputJsonValue, steps: data.steps as Prisma.InputJsonValue,
-        deadlineDays: data.deadlineDays, beneficiaryRequired: data.beneficiaryRequired
+        deadlineDays: data.deadlineDays, beneficiaryRequired: data.beneficiaryRequired,
+        fulfillmentType:data.fulfillmentType??previous.fulfillmentType
       } });
       await audit(tx, actor, 'TYPE_VERSION_CREATED', null, '', { typeId, version });
     });
@@ -493,10 +499,10 @@ router.post('/export/csv', run(async (req, res) => {
   const rows = await db.approvalRequest.findMany({ where: { id: { in: ids }, AND: [requestScope(actor)] },
     include, orderBy: { createdAt: 'desc' } });
   if (rows.length !== ids.length) { fail(res, 403, 'FORBIDDEN', 'One or more requests are not accessible'); return; }
-  const header = ['Request ID','Title','Type','Version','Requester','Requested for','Branch','Status','Step','Created UTC','Due UTC'];
+  const header = ['Request ID','Title','Type','Version','Requester','Requested for','Branch','Approval status','Fulfillment type','Fulfillment status','Step','Created UTC','Due UTC'];
   const output = [header.map(csv).join(','),
     ...rows.map(r => [r.code,r.title,r.type.name,r.version.version,r.requester.fullName,r.beneficiary?.fullName ?? '',r.branch.name,
-      r.status,r.currentStep+1,r.createdAt.toISOString(),r.dueAt?.toISOString() ?? ''].map(csv).join(','))].join('\r\n');
+      r.status,r.version.fulfillmentType,initialFulfillmentStatus(r.status,r.version.fulfillmentType),r.currentStep+1,r.createdAt.toISOString(),r.dueAt?.toISOString() ?? ''].map(csv).join(','))].join('\r\n');
   await db.securityAuditEvent.create({ data: { action: 'APPROVAL_REQUESTS_EXPORTED', success: true,
     actorUserId: actor.userId, details: JSON.stringify({ count: ids.length }) } });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');

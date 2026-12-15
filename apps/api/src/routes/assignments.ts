@@ -1,4 +1,4 @@
-import { openMaintenanceStates } from '../services/lifecycle-states.js';
+import { openMaintenanceStates, openCustodyStates, openTransferStates } from '../services/lifecycle-states.js';
 import { serializableWithRetry as serializable } from '../services/transactions.js';
 import { departmentManager,departmentMatches,memberScope,resourceDepartmentScope,assignmentDepartmentScope,canManageDepartmentAssignment } from '../security/department-scope.js';
 import { AssignmentItemStatus, AssignmentKind, Prisma, ResourceStatus } from '@prisma/client';
@@ -35,6 +35,18 @@ const verifyInput = z.object({ items: z.array(z.object({
   itemId: id, condition
 }).strict()).min(1).max(25) }).strict();
 const transferInput = itemIdsInput.extend({ recipientId: id, notes, dueAt: date });
+// Condition and type eligibility is shared by lookup and mutation paths.
+const issuableConditions=['Excellent','Good','Fair','Poor'];
+const issueEligibility:Prisma.ResourceWhereInput={
+  resourceType:'Physical Asset',status:'AVAILABLE',condition:{in:issuableConditions},
+  maintenanceIncidents:{none:{status:{in:openMaintenanceStates()}}},
+  assignmentItems:{none:{status:{in:openCustodyStates()}}},
+  transferItems:{none:{transfer:{status:{in:openTransferStates()}}}}
+};
+function checkIssueCondition(assets:{condition:string;resourceType:string}[],reason:string){
+  if(assets.some(a=>a.resourceType!=='Physical Asset'||!issuableConditions.includes(a.condition)))throw Error('INELIGIBLE_RESOURCE');
+  if(assets.some(a=>a.condition==='Poor')&&reason.trim().length<10)throw Error('POOR_REASON_REQUIRED');
+}
 
 type Actor = AuthPrincipal;
 const isCentral = (actor: Actor) => actor.roleKey === 'SYSTEM_ADMIN' || actor.roleKey === 'COMPANY_ADMIN';
@@ -54,6 +66,9 @@ const writableError: Record<string, [number, string]> = {
   INVALID_DATE: [400, 'Return due date is not valid'],
   INACTIVE_BRANCH: [400, 'The resource branch is inactive'],
   ALREADY_ISSUED: [409, 'This resource already has an open handover'],
+  INELIGIBLE_RESOURCE: [409, 'Only eligible physical assets may be issued; damaged assets require assessment'],
+  POOR_REASON_REQUIRED: [400, 'Explain the decision to issue a Poor-condition resource (at least 10 characters)'],
+  INDEPENDENT_CONFIRMATION: [403, 'An independent authorized manager must record the physical handover'],
   SAME_RECIPIENT: [400, 'Select a different recipient for transfer'],
   MANAGER_NOTE_REQUIRED: [400, 'Describe the physical handover (at least 10 characters) when confirming for an employee']
 };
@@ -90,7 +105,7 @@ const include = {
   recipient: { select: { id: true, fullName: true } },
   issuedBy: { select: { id: true, fullName: true } },
   items: { include: {
-    resource: { select: { id: true, assetCode: true, name: true, branchId: true, condition: true } },
+    resource: { select: { id: true, assetCode: true, name: true, branchId: true, departmentId:true, condition: true } },
     evidence: { select: { id: true, filename: true, mimeType: true, byteSize: true } },
     sourceItem: { select: { assignment: { select: { recipientId: true } } } }
   }, orderBy: { createdAt: 'asc' } },
@@ -117,6 +132,7 @@ function serialize(row: Row) {
     assets: row.items.map(item => ({
       itemId: item.id, resourceId: item.resourceId,
       id: item.resource.assetCode, name: item.resource.name, condition: item.conditionOnIssue,
+      departmentId:item.resource.departmentId,currentCondition:item.resource.condition,
       receipt: item.status, sourceItemId: item.sourceItemId,
       sourceRecipientId: item.sourceItem?.assignment.recipientId ?? null,
       evidence: item.evidence && { filename: item.evidence.filename, mimeType: item.evidence.mimeType, byteSize: item.evidence.byteSize },
@@ -192,9 +208,9 @@ router.get('/lookups', run(async (_req, res) => {
   // Only managers receive available inventory and broad branch lookups.
   const [people, resources, branches] = await Promise.all([
     db.user.findMany({ where: { ...(authorized ? where : { branchId: actor.branchId }), ...memberScope(actor), active: true },
-      select: { id: true, fullName: true, branchId: true }, orderBy: { fullName: 'asc' } }),
-    authorized ? db.resource.findMany({ where: { ...where,...resourceDepartmentScope(actor), status: 'AVAILABLE', maintenanceIncidents:{none:{status:{in:openMaintenanceStates()}}}, branch: { active: true } },
-      select: { id: true, assetCode: true, name: true, condition: true, branchId: true },
+      select: { id: true, fullName: true, branchId: true, departmentId:true }, orderBy: { fullName: 'asc' } }),
+    authorized ? db.resource.findMany({ where: { ...where,...resourceDepartmentScope(actor), ...issueEligibility, branch: { active: true } },
+      select: { id: true, assetCode: true, name: true, condition: true, branchId: true,departmentId:true },
       orderBy: { assetCode: 'asc' }, take: 500 }) : Promise.resolve([]),
     authorized ? db.branch.findMany({ where: { ...(isCentral(actor) ? {} : { id: actor.branchId }), active: true },
       select: { id: true, name: true } }) : Promise.resolve([])
@@ -335,10 +351,12 @@ router.post('/', run(async (req, res) => {
       const branch = await tx.branch.findUniqueOrThrow({ where: { id: branchId } });
       if (!branch.active) throw Error('INACTIVE_BRANCH');
       const recipient = await tx.user.findUnique({ where: { id: input.recipientId } });
-      if (!recipient?.active || recipient.branchId !== branchId || !departmentMatches(actor,recipient.departmentId) || (departmentManager(actor)&&assets.some(x=>x.departmentId!==recipient.departmentId))) throw Error('INVALID_RECIPIENT');
+      if (!recipient?.active || recipient.branchId !== branchId || !departmentMatches(actor,recipient.departmentId) || assets.some(x=>x.departmentId!==recipient.departmentId)) throw Error('INVALID_RECIPIENT');
+      if(assets.some(asset=>asset.status!=='AVAILABLE'))throw Error('NOT_AVAILABLE');
+      checkIssueCondition(assets,input.notes);
       for (const asset of assets) {
         const updated = await tx.resource.updateMany({
-          where: { id: asset.id, status: 'AVAILABLE',maintenanceIncidents:{none:{status:{in:openMaintenanceStates()}}} }, data: { status: 'ASSIGNED',...(branch.kind==='OFFICE'||(branch.kind==='LEGACY'&&branch.code==='HEAD_OFFICE')?{departmentId:recipient.departmentId}:{} ) }
+          where: { id: asset.id, ...issueEligibility }, data: { status: 'ASSIGNED' }
         });
         if (updated.count !== 1) throw Error('NOT_AVAILABLE');
         await resourceEvent(tx, asset, actor, 'ASSIGNMENT_ISSUED', 'ASSIGNED');
@@ -372,9 +390,8 @@ router.post('/:assignmentId/receipt', run(async (req, res) => {
       const assignment = await load(tx, req.params.assignmentId);
       if(!await canManageDepartmentAssignment(tx,actor,assignment.id))throw Error('FORBIDDEN');
       const onBehalfOf = assignment.recipientId !== actor.userId;
-      if (onBehalfOf && (!parsed.data.onBehalfOf || !manages(actor, assignment.branchId)))
-        throw Error('FORBIDDEN');
-      if (!onBehalfOf && parsed.data.onBehalfOf) throw Error('FORBIDDEN');
+      if (!onBehalfOf) throw Error('INDEPENDENT_CONFIRMATION');
+      if (!parsed.data.onBehalfOf || !manages(actor, assignment.branchId))throw Error('FORBIDDEN');
       if (onBehalfOf && parsed.data.decisions.some(d => d.notes.trim().length < 10))
         throw Error('MANAGER_NOTE_REQUIRED');
       for (const [i, d] of parsed.data.decisions.entries()) {
@@ -393,8 +410,7 @@ router.post('/:assignmentId/receipt', run(async (req, res) => {
             where: { id: item.sourceItemId, status: 'TRANSFER_PENDING' }, data: { status: 'TRANSFERRED' }
           });
           if (changed.count !== 1) throw Error('INVALID_ITEM');
-          const target=await tx.user.findUniqueOrThrow({where:{id:assignment.recipientId},include:{branch:true}});
-          if(target.branch.kind==='OFFICE'||(target.branch.kind==='LEGACY'&&target.branch.code==='HEAD_OFFICE'))await tx.resource.update({where:{id:item.resourceId},data:{departmentId:target.departmentId}});
+          // Custody transfer never modifies organizational ownership.
         }
         await event(tx, assignment.id, actor, next, item.id, {
           resourceId: item.resourceId, damageReported: d.damageReported,
@@ -478,7 +494,8 @@ router.post('/:assignmentId/transfers', run(async (req, res) => {
       const recipient = await tx.user.findUnique({ where: { id: parsed.data.recipientId } });
       if (!recipient?.active || recipient.branchId !== source.branchId || !departmentMatches(actor,recipient.departmentId)) throw Error('INVALID_RECIPIENT');
       const selected = parsed.data.itemIds.map(id => source.items.find(x => x.id === id));
-      if (selected.some(x => !x || x.status !== 'ACCEPTED' || (departmentManager(actor)&&x.resource.departmentId!==recipient.departmentId))) throw Error('INVALID_ITEM');
+      if (selected.some(x => !x || x.status !== 'ACCEPTED' || x.resource.departmentId!==recipient.departmentId)) throw Error('INVALID_ITEM');
+      checkIssueCondition(selected.map(item=>item!.resource),parsed.data.notes);
       for (const item of selected) {
         if(await tx.maintenanceIncident.count({where:{resourceId:item!.resourceId,status:{in:openMaintenanceStates()}}}))throw Error('INVALID_ITEM');
         const changed = await tx.assignmentItem.updateMany({
