@@ -43,7 +43,7 @@ export type ApprovalLookups = {
   manualUsers:{id:string;fullName:string}[];manualRoles:{id:string;name:string}[];
   canConfigure: boolean; canExport: boolean;
 };
-export type ApprovalTypeInput = Omit<ApprovalTypeRecord, 'id' | 'version'>;
+export type ApprovalTypeInput = Omit<ApprovalTypeRecord, 'id' | 'version' | 'structuredItemsRequired'>;
 export type ApprovalSubmission = {
   typeId: string; branchId: string; beneficiaryId: string | null; title: string; reason: string;
   amount: number | null; values: Record<string, string | string[]>;images?:ApprovalImageInput[];items?:RequestItemInput[];

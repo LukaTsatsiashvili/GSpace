@@ -21,7 +21,7 @@ function showDate(value?: string | null) { return value ? new Date(value).toLoca
 function money(value: string | null) { return value === null ? '—' : '₾ ' + Number(value).toLocaleString(); }
 function message(error: unknown) { return error instanceof Error ? error.message : 'Operation failed'; }
 function emptyType(): ApprovalTypeInput {
-  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED',manualTarget:null,structuredItemsRequired:false,partialFulfillmentAllowed:false, fields: [],
+  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED',manualTarget:null,partialFulfillmentAllowed:false, fields: [],
     steps: [{ mode: 'ANY', targets: [] }] };
 }
 function Modal({ title, description, children, close, footer, wide = false }: {
@@ -171,7 +171,7 @@ function TypeForm({ initial, lookups, close, saved }: {
   const toast = useToast();
   const [data, setData] = useState<ApprovalTypeInput>(() => initial ?
     { code: initial.code, name: initial.name, description: initial.description, active: initial.active,
-      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType,manualTarget:initial.manualTarget,structuredItemsRequired:initial.structuredItemsRequired,partialFulfillmentAllowed:initial.partialFulfillmentAllowed, fields: initial.fields, steps: initial.steps } : emptyType());
+      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType,manualTarget:initial.manualTarget,partialFulfillmentAllowed:initial.partialFulfillmentAllowed, fields: initial.fields, steps: initial.steps } : emptyType());
   const [busy, setBusy] = useState(false);
   const choices = useMemo(() => [
     ...lookups.roles.map(r => ({ key: 'ROLE:' + r.id, title: 'Role · ' + r.name })),
@@ -223,7 +223,7 @@ function TypeForm({ initial, lookups, close, saved }: {
         onChange={e => setData(old => ({ ...old, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') }))}/></FieldRow>
       <div className="ap-full"><FieldRow label="Description"><Textarea rows={2} value={data.description} maxLength={1000}
         onChange={e => setData(old => ({ ...old, description: e.target.value }))}/></FieldRow></div>
-      <div className="ap-full ui-form-stack"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED',manualTarget:null,structuredItemsRequired:value===nice('RESOURCE_ASSIGNMENT'),partialFulfillmentAllowed:false,beneficiaryRequired:value===nice('RESOURCE_ASSIGNMENT')||old.beneficiaryRequired}))}/></FieldRow>
+      <div className="ap-full ui-form-stack"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED',manualTarget:null,partialFulfillmentAllowed:false,beneficiaryRequired:value===nice('RESOURCE_ASSIGNMENT')||old.beneficiaryRequired}))}/></FieldRow>
       <p className="ap-live-notice ui-supporting-text">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p>{data.fulfillmentType==='MANUAL_FULFILLMENT'&&<><FieldRow label="Manual fulfillment responsible *"><Select label="Manual fulfillment responsible" value={manualChoice?.title??'Select responsible...'} options={['Select responsible...',...manualChoices.map(c=>c.title)]} onChange={v=>{const c=manualChoices.find(x=>x.title===v);setData(old=>({...old,manualTarget:c?{kind:c.kind,id:c.id}:null}));}}/></FieldRow><p className="ap-live-notice ui-supporting-text">Use this type only for work completed with a note and no mandatory attachment or quantity. Operational asset, stock, license and maintenance actions must use their own fulfillment type.</p></>}{data.fulfillmentType==='RESOURCE_ASSIGNMENT'&&<><CheckboxRow checked={data.partialFulfillmentAllowed} onChange={e=>setData(old=>({...old,partialFulfillmentAllowed:e.target.checked}))}>Allow partial fulfillment</CheckboxRow><p className="ui-supporting-text">Asset categories and quantities are required, along with a requested-for employee. Partial fulfillment is saved in this version for future linked assignments.</p></>}</div>
       <FieldRow label="Deadline (calendar days)"><NumberInput min={1} max={90} step={1} value={data.deadlineDays}
         onChange={e => setData(old => ({ ...old, deadlineDays: Number(e.target.value) }))}/></FieldRow>
