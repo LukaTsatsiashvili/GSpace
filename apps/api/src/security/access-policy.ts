@@ -5,6 +5,7 @@ export const PERMISSIONS = {
   'approvals.request': 'Submit a branch request on behalf of the store or an employee',
   'approvals.review': 'Review assigned back-office requests',
   'approvals.configure': 'Manage versioned request types and approval routes',
+  'approvals.fulfill': 'Record explicitly authorized request fulfillment',
   'assets.create': 'Register new company resources',
   'assets.edit': 'Update asset profiles and state',
   'assignments.manage': 'Assign and return resources',
@@ -38,14 +39,15 @@ export const isSecuritySensitivePermission = (key: string) =>
 export const canGrantPermission = (roleKey: string, key: string) =>
   Object.prototype.hasOwnProperty.call(PERMISSIONS, key) &&
   (!isAdministrativePermission(key) || ['SYSTEM_ADMIN', 'COMPANY_ADMIN'].includes(roleKey)) &&
-  (key!=='audit.export'||['SYSTEM_ADMIN','COMPANY_ADMIN','AUDITOR'].includes(roleKey));
+  (key!=='audit.export'||['SYSTEM_ADMIN','COMPANY_ADMIN','AUDITOR'].includes(roleKey)) &&
+  (key!=='approvals.fulfill'||['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(roleKey));
 export function securityPermissionsChanged(before: readonly string[], after: readonly string[]) {
   return [...new Set([...before, ...after])].some(key =>
     isSecuritySensitivePermission(key) && before.includes(key) !== after.includes(key));
 }
 const roleDefinitions: { key: string; name: string; description: string; permissions: PermissionKey[]; protected?: boolean }[] = [
   { key: 'SYSTEM_ADMIN', name: 'System Administrator', description: 'Protected system-wide administrator', permissions: all, protected: true },
-  { key: 'COMPANY_ADMIN', name: 'Company Administrator', description: 'Company operations and user management', permissions: all.filter(p => !['finance.view', 'finance.edit', 'audit.export', 'security.view', 'roles.manage', 'settings.manage'].includes(p)) },
+  { key: 'COMPANY_ADMIN', name: 'Company Administrator', description: 'Company operations and user management', permissions: all.filter(p => !['finance.view', 'finance.edit', 'audit.export', 'approvals.fulfill', 'security.view', 'roles.manage', 'settings.manage'].includes(p)) },
   { key: 'BRANCH_MANAGER', name: 'Branch Manager', description: 'One assigned branch', permissions: BRANCH_MANAGER_PERMISSIONS },
   { key: 'DEPARTMENT_LEAD', name: 'Department Lead', description: 'Operational manager of appointed office departments', permissions: BRANCH_MANAGER_PERMISSIONS },
   { key: 'ASSET_MANAGER', name: 'Asset Manager', description: 'Manage asset lifecycle operations', permissions: ['assets.view', 'assets.create', 'assets.edit', 'assignments.manage', 'transfers.manage', 'inventory.manage', 'maintenance.manage', 'licenses.manage', 'approvals.request', 'approvals.review'] },

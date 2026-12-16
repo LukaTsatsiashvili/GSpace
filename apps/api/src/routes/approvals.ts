@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '../db.js';
 import { initialFulfillmentStatus } from '../services/approval-fulfillment.js';
 import { canAccessBranch } from '../security/access-policy.js';
+import { canLoginUser, effectivePermissions, leadAccessInclude } from '../security/organization-policy.js';
 import { principal, requireAuth, type AuthPrincipal } from '../security/auth.js';
 
 const router = Router();
@@ -40,6 +41,7 @@ const configuration = z.object({
   deadlineDays: z.number().int().min(1).max(90).default(3),
   beneficiaryRequired: z.boolean().default(false),
   fulfillmentType: z.nativeEnum(ApprovalFulfillmentType).optional(),
+  manualTarget: target.nullable().optional(),
   fields: z.array(field).max(20),
   steps: z.array(step).min(1).max(10)
 }).strict().superRefine((data, ctx) => {
@@ -83,8 +85,10 @@ const canReview = (actor: Actor) =>
   !excludedReviewRoles.includes(actor.roleKey) && actor.permissions.includes('approvals.review');
 const canRequest = (actor: Actor) =>
   actor.roleKey !== 'EMPLOYEE' && actor.permissions.includes('approvals.request');
+const canFulfill = (actor:Actor) => central(actor)&&actor.permissions.includes('approvals.fulfill');
+const manualScope = (actor:Actor):Prisma.ApprovalRequestWhereInput => ({version:{fulfillmentType:'MANUAL_FULFILLMENT',OR:[{manualTargetKind:'USER',manualTargetId:actor.userId},{manualTargetKind:'ROLE',manualTargetId:actor.roleId}]}});
 const canUse = (actor: Actor) =>
-  ['approvals.request', 'approvals.review', 'approvals.configure', 'audit.view'].some(p => actor.permissions.includes(p));
+  ['approvals.request', 'approvals.review', 'approvals.configure', 'approvals.fulfill', 'audit.view'].some(p => actor.permissions.includes(p));
 const scoped = (actor: Actor, branchId: string) => canAccessBranch(actor.roleKey, actor.branchId, branchId);
 function error(res: Response, e: unknown) {
   if (e instanceof Error && /^INVALID_APPROVERS_STEP_\d+$/.test(e.message)) {
@@ -95,10 +99,10 @@ function error(res: Response, e: unknown) {
   if (e instanceof Error && [
     'WORKFLOW_INVALID', 'INVALID_FIELDS', 'INVALID_APPROVERS', 'BRANCH_INACTIVE',
     'TYPE_INACTIVE', 'INVALID_ROLE', 'INVALID_STATE', 'REVIEW_NOT_ASSIGNED',
-    'INVALID_BENEFICIARY', 'BENEFICIARY_REQUIRED','INVALID_IMAGE','IMAGE_REQUIRED','IMAGE_LIMIT'
+    'INVALID_BENEFICIARY', 'BENEFICIARY_REQUIRED','FULFILLMENT_TARGET_INVALID','FULFILLMENT_FORBIDDEN','FULFILLMENT_SCOPE_CHANGED','INVALID_IMAGE','IMAGE_REQUIRED','IMAGE_LIMIT'
   ].includes(e.message)) {
-    const status = ['INVALID_STATE'].includes(e.message) ? 409 :
-      e.message === 'REVIEW_NOT_ASSIGNED' ? 403 : 400;
+    const status = ['INVALID_STATE','FULFILLMENT_SCOPE_CHANGED'].includes(e.message) ? 409 :
+      ['REVIEW_NOT_ASSIGNED','FULFILLMENT_FORBIDDEN'].includes(e.message) ? 403 : 400;
     fail(res,status,e.message,({INVALID_IMAGE:'Upload valid JPEG, PNG or WebP images',IMAGE_REQUIRED:'At least one image is required for each required image field',IMAGE_LIMIT:'Maximum 4 images per field, 8 per request, 2 MB each and 6 MB total'} as Record<string,string>)[e.message]??e.message.replace(/_/g,' ').toLowerCase());
     return true;
   }
@@ -108,6 +112,16 @@ function error(res: Response, e: unknown) {
     return true;
   }
   return false;
+}
+const fulfillerInclude={role:{include:{grants:{include:{permission:true}}}},branch:true,ledDepartments:leadAccessInclude,credential:{select:{loginDisabled:true,mustChangePassword:true}}} satisfies Prisma.UserInclude;
+type Fulfiller=Prisma.UserGetPayload<{include:typeof fulfillerInclude}>;
+const eligibleFulfiller=(u:Fulfiller)=>['SYSTEM_ADMIN','COMPANY_ADMIN'].includes(u.role.key)&&canLoginUser(u)&&!!u.credential&&!u.credential.loginDisabled&&!u.credential.mustChangePassword&&effectivePermissions(u,u.role.grants.map(g=>g.permission.key)).includes('approvals.fulfill');
+async function manualTargetFields(tx:Prisma.TransactionClient,type:ApprovalFulfillmentType,choice:z.infer<typeof target>|null|undefined){
+  if(type!=='MANUAL_FULFILLMENT'){if(choice)throw Error('FULFILLMENT_TARGET_INVALID');return {manualTargetKind:null,manualTargetId:null};}
+  if(!choice)throw Error('FULFILLMENT_TARGET_INVALID');
+  const candidates=await tx.user.findMany({where:choice.kind==='USER'?{id:choice.id}:{roleId:choice.id},include:fulfillerInclude});
+  if(!candidates.some(eligibleFulfiller))throw Error('FULFILLMENT_TARGET_INVALID');
+  return {manualTargetKind:choice.kind,manualTargetId:choice.id};
 }
 function configFields(json: Prisma.JsonValue): Field[] { return z.array(field).parse(json); }
 function configSteps(json: Prisma.JsonValue): Step[] { return z.array(step).parse(json); }
@@ -195,17 +209,20 @@ async function validateBeneficiary(tx: Prisma.TransactionClient, id: string | nu
 }
 const include = {
   type: { select: { id: true, name: true, code: true } },
-  version: { select: { version: true, fields: true, steps: true, deadlineDays: true, beneficiaryRequired: true, fulfillmentType:true } },
+  version: { select: { version: true, fields: true, steps: true, deadlineDays: true, beneficiaryRequired: true, fulfillmentType:true,manualTargetKind:true,manualTargetId:true } },
   branch: { select: { id: true, name: true } },
   requester: { select: { id: true, fullName: true } },
   beneficiary: { select: { id: true, fullName: true } },
   reviews: { include: { reviewer: { select: { id: true, fullName: true } } }, orderBy: [{ step: 'asc' }, { reviewer: { fullName: 'asc' } }] },
   images:{where:{active:true},select:{id:true,fieldKey:true,filename:true,mimeType:true,byteSize:true},orderBy:{createdAt:'asc'}},
+  manualCompletion:true,
   events: { orderBy: { createdAt: 'desc' }, take: 200 }
 } satisfies Prisma.ApprovalRequestInclude;
 type ApprovalRow = Prisma.ApprovalRequestGetPayload<{ include: typeof include }>;
+const assignedFulfiller=(actor:Actor,row:ApprovalRow)=>canFulfill(actor)&&row.version.fulfillmentType==='MANUAL_FULFILLMENT'&&((row.version.manualTargetKind==='USER'&&row.version.manualTargetId===actor.userId)||(row.version.manualTargetKind==='ROLE'&&row.version.manualTargetId===actor.roleId));
+const fulfillmentStatus=(row:ApprovalRow)=>initialFulfillmentStatus(row.status,row.version.fulfillmentType,!!row.manualCompletion,!!row.version.manualTargetId);
 function visible(actor: Actor, row: ApprovalRow) {
-  return row.requesterId === actor.userId || row.reviews.some(r => r.reviewerId === actor.userId) ||
+  return assignedFulfiller(actor,row) || row.requesterId === actor.userId || row.reviews.some(r => r.reviewerId === actor.userId) ||
     (scoped(actor, row.branchId) && (canConfigure(actor) || actor.permissions.includes('audit.view')));
 }
 function toJson(row: ApprovalRow, actor: Actor) {
@@ -213,7 +230,9 @@ function toJson(row: ApprovalRow, actor: Actor) {
   return {
     id: row.id, code: row.code, title: row.title, reason: row.reason,
     amount: row.amount?.toString() ?? null, status: row.status, approvalStatus:row.status,
-    fulfillmentType:row.version.fulfillmentType, fulfillmentStatus:initialFulfillmentStatus(row.status,row.version.fulfillmentType), currentStep: row.currentStep,
+    fulfillmentType:row.version.fulfillmentType, fulfillmentStatus:fulfillmentStatus(row), manualTarget:row.version.manualTargetKind&&row.version.manualTargetId?{kind:row.version.manualTargetKind,id:row.version.manualTargetId}:null,
+    manualCompletion:row.manualCompletion?{actorName:row.manualCompletion.actorName,note:row.manualCompletion.note,completedAt:row.manualCompletion.completedAt}:null,
+    canCompleteManual:assignedFulfiller(actor,row)&&row.status==='APPROVED'&&!row.manualCompletion, currentStep: row.currentStep,
     totalSteps: steps.length, steps, values: row.values, fields: row.version.fields,images:row.images,
     typeId: row.typeId, type: row.type.name, typeCode: row.type.code,
     version: row.version.version, requesterId: row.requesterId, requester: row.requester.fullName,
@@ -245,6 +264,7 @@ const requestScope = (actor: Actor): Prisma.ApprovalRequestWhereInput => ({
   OR: [
     { requesterId: actor.userId },
     { reviews: { some: { reviewerId: actor.userId } } },
+    ...(canFulfill(actor)?[manualScope(actor)]:[]),
     ...((canConfigure(actor) || actor.permissions.includes('audit.view'))
       ? [{ ...(central(actor) ? {} : { branchId: actor.branchId }) }] : [])
   ]
@@ -271,7 +291,10 @@ router.get('/lookups', run(async (_req, res) => {
       ...(central(actor) ? {} : { branchId: actor.branchId }),...(actor.roleKey==='DEPARTMENT_LEAD'?{departmentId:{in:actor.leadDepartmentIds??[]}}:{}) },
       select: { id: true, fullName: true, branchId: true }, orderBy: { fullName: 'asc' } })
   ]);
-  res.json({ branches, users, roles, employees, canConfigure: canConfigure(actor), canExport: actor.permissions.includes('reports.export') });
+  const fulfillers=canConfigure(actor)?(await db.user.findMany({where:{active:true,role:{key:{in:['SYSTEM_ADMIN','COMPANY_ADMIN']}}},include:fulfillerInclude,orderBy:{fullName:'asc'}})).filter(eligibleFulfiller):[];
+  const manualUsers=fulfillers.map(u=>({id:u.id,fullName:u.fullName}));
+  const manualRoles=[...new Map(fulfillers.map(u=>[u.role.id,{id:u.role.id,name:u.role.name}])).values()];
+  res.json({ branches, users, roles, employees, manualUsers,manualRoles, canConfigure: canConfigure(actor), canExport: actor.permissions.includes('reports.export') });
 }));
 router.get('/types', run(async (_req, res) => {
   const actor = principal(res);
@@ -286,6 +309,7 @@ router.get('/types', run(async (_req, res) => {
     fields: t.versions[0]?.fields ?? [], steps: t.versions[0]?.steps ?? [],
     beneficiaryRequired: t.versions[0]?.beneficiaryRequired ?? false,
     fulfillmentType:t.versions[0]?.fulfillmentType??'UNCLASSIFIED',
+    manualTarget:t.versions[0]?.manualTargetKind&&t.versions[0]?.manualTargetId?{kind:t.versions[0].manualTargetKind,id:t.versions[0].manualTargetId}:null,
     deadlineDays: t.versions[0]?.deadlineDays ?? 3 })) });
 }));
 router.post('/types', run(async (req, res) => {
@@ -295,11 +319,12 @@ router.post('/types', run(async (req, res) => {
   try {
     const result = await serializable(async tx => {
       await validateTargets(tx, data.steps);
+      const manual=await manualTargetFields(tx,data.fulfillmentType??'UNCLASSIFIED',data.manualTarget);
       const item = await tx.approvalType.create({ data: {
         code: data.code, name: data.name, description: data.description, active: data.active,
         versions: { create: { version: 1, fields: data.fields as Prisma.InputJsonValue,
           steps: data.steps as Prisma.InputJsonValue, deadlineDays: data.deadlineDays,
-          beneficiaryRequired: data.beneficiaryRequired, fulfillmentType:data.fulfillmentType??'UNCLASSIFIED' } }
+          beneficiaryRequired: data.beneficiaryRequired, fulfillmentType:data.fulfillmentType??'UNCLASSIFIED',...manual } }
       } });
       await audit(tx, actor, 'TYPE_CREATED', null, '', { typeId: item.id, code: item.code, version: 1 });
       return item;
@@ -319,6 +344,9 @@ router.put('/types/:id', run(async (req, res) => {
       if (old.code !== data.code) throw Error('INVALID_STATE'); // immutable code
       await validateTargets(tx, data.steps);
       const previous=await tx.approvalTypeVersion.findUniqueOrThrow({where:{typeId_version:{typeId,version:old.currentVersion}}});
+      const newType=data.fulfillmentType??previous.fulfillmentType;
+      const priorTarget=previous.manualTargetKind&&previous.manualTargetId?target.parse({kind:previous.manualTargetKind,id:previous.manualTargetId}):null;
+      const manual=await manualTargetFields(tx,newType,data.manualTarget===undefined?(newType==='MANUAL_FULFILLMENT'?priorTarget:null):data.manualTarget);
       const version = old.currentVersion + 1;
       const changed = await tx.approvalType.updateMany({ where: { id: typeId, currentVersion: old.currentVersion },
         data: { name: data.name, description: data.description, active: data.active, currentVersion: version } });
@@ -326,7 +354,7 @@ router.put('/types/:id', run(async (req, res) => {
       await tx.approvalTypeVersion.create({ data: {
         typeId, version, fields: data.fields as Prisma.InputJsonValue, steps: data.steps as Prisma.InputJsonValue,
         deadlineDays: data.deadlineDays, beneficiaryRequired: data.beneficiaryRequired,
-        fulfillmentType:data.fulfillmentType??previous.fulfillmentType
+        fulfillmentType:newType,...manual
       } });
       await audit(tx, actor, 'TYPE_VERSION_CREATED', null, '', { typeId, version });
     });
@@ -361,6 +389,7 @@ router.post('/', run(async (req, res) => {
       const steps = configSteps(version.steps);
       validateValues(configFields(version.fields), data.values);
       await validateBeneficiary(tx, data.beneficiaryId, data.branchId, version.beneficiaryRequired,actor);
+      const beneficiary=data.beneficiaryId?await tx.user.findUniqueOrThrow({where:{id:data.beneficiaryId},select:{departmentId:true}}):null;
       const ids = await reviewerIds(tx, steps, actor.userId);
       const counter = await tx.approvalCounter.upsert({
         where: { name: 'request' }, create: { name: 'request', nextNumber: 2 },
@@ -370,6 +399,7 @@ router.post('/', run(async (req, res) => {
       const created = await tx.approvalRequest.create({ data: {
         code, typeId: type.id, versionId: version.id, requesterId: actor.userId,
         beneficiaryId: data.beneficiaryId,
+        manualBeneficiaryDepartmentId:version.fulfillmentType==='MANUAL_FULFILLMENT'?beneficiary?.departmentId??null:null,
         branchId: data.branchId, title: data.title, reason: data.reason,
         amount: data.amount === null ? null : new Prisma.Decimal(data.amount.toFixed(2)),
         values: data.values as Prisma.InputJsonValue,
@@ -458,9 +488,11 @@ router.post('/:id/resubmit', run(async (req, res) => {
       validateValues(configFields(row.version.fields), data.values);
       const beneficiaryId = data.beneficiaryId === undefined ? row.beneficiaryId : data.beneficiaryId;
       await validateBeneficiary(tx, beneficiaryId, row.branchId, row.version.beneficiaryRequired,actor);
+      const beneficiary=beneficiaryId?await tx.user.findUniqueOrThrow({where:{id:beneficiaryId},select:{departmentId:true}}):null;
       const updated = await tx.approvalRequest.updateMany({
         where: { id, status: 'CHANGES_REQUESTED' },
         data: { status: 'PENDING', currentStep: 0, beneficiaryId,
+          manualBeneficiaryDepartmentId:row.version.fulfillmentType==='MANUAL_FULFILLMENT'?beneficiary?.departmentId??null:null,
           values: data.values as Prisma.InputJsonValue,
           reason: data.reason, completedAt: null, dueAt: new Date(Date.now() + row.version.deadlineDays * 86_400_000) }
       });
@@ -473,6 +505,32 @@ router.post('/:id/resubmit', run(async (req, res) => {
     });
     res.json({ ok: true });
   } catch (e) { if (!error(res, e)) throw e; }
+}));
+// This endpoint is deliberately limited to note-only manual work. It never
+// creates or completes an Assignment, Transfer, Inventory, License or Maintenance operation.
+router.post('/:id/manual-completion',run(async(req,res)=>{
+  const actor=principal(res);
+  if(!canFulfill(actor)){fail(res,403,'FORBIDDEN','Fulfillment permission required');return;}
+  const id=uuid.parse(req.params.id);
+  const data=z.object({note:z.string().trim().min(1).max(2000),confirmed:z.literal(true)}).strict().parse(req.body);
+  try{
+    await serializable(async tx=>{
+      const row=await tx.approvalRequest.findUnique({where:{id},include});
+      if(!row||!assignedFulfiller(actor,row))throw Error('FULFILLMENT_FORBIDDEN');
+      const current=await tx.user.findUnique({where:{id:actor.userId},include:fulfillerInclude});
+      if(!current||!eligibleFulfiller(current)||current.roleId!==actor.roleId)throw Error('FULFILLMENT_FORBIDDEN');
+      if(row.status!=='APPROVED'||row.manualCompletion)throw Error('INVALID_STATE');
+      const branch=await tx.branch.findUnique({where:{id:row.branchId},select:{active:true}});
+      if(!branch?.active)throw Error('FULFILLMENT_SCOPE_CHANGED');
+      if(row.beneficiaryId){
+        const beneficiary=await tx.user.findUnique({where:{id:row.beneficiaryId},select:{active:true,branchId:true,departmentId:true}});
+        if(!beneficiary?.active||beneficiary.branchId!==row.branchId||beneficiary.departmentId!==row.manualBeneficiaryDepartmentId)throw Error('FULFILLMENT_SCOPE_CHANGED');
+      }
+      const completion=await tx.approvalManualCompletion.create({data:{requestId:id,actorId:actor.userId,actorName:current.fullName,note:data.note}});
+      await audit(tx,actor,'MANUAL_COMPLETED',id,data.note,{completedAt:completion.completedAt.toISOString(),versionId:row.versionId});
+    });
+    res.json({ok:true});
+  }catch(e){if(!error(res,e))throw e;}
 }));
 router.post('/:id/cancel', run(async (req, res) => {
   const actor = principal(res);
@@ -502,7 +560,7 @@ router.post('/export/csv', run(async (req, res) => {
   const header = ['Request ID','Title','Type','Version','Requester','Requested for','Branch','Approval status','Fulfillment type','Fulfillment status','Step','Created UTC','Due UTC'];
   const output = [header.map(csv).join(','),
     ...rows.map(r => [r.code,r.title,r.type.name,r.version.version,r.requester.fullName,r.beneficiary?.fullName ?? '',r.branch.name,
-      r.status,r.version.fulfillmentType,initialFulfillmentStatus(r.status,r.version.fulfillmentType),r.currentStep+1,r.createdAt.toISOString(),r.dueAt?.toISOString() ?? ''].map(csv).join(','))].join('\r\n');
+      r.status,r.version.fulfillmentType,fulfillmentStatus(r),r.currentStep+1,r.createdAt.toISOString(),r.dueAt?.toISOString() ?? ''].map(csv).join(','))].join('\r\n');
   await db.securityAuditEvent.create({ data: { action: 'APPROVAL_REQUESTS_EXPORTED', success: true,
     actorUserId: actor.userId, details: JSON.stringify({ count: ids.length }) } });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');

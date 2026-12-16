@@ -2,7 +2,7 @@ import {useNotificationTarget,type NotificationTarget} from '../components/notif
 import { OrganizationFilters,useOrganizationFilter } from '../components/OrganizationFilters';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowLeftRight, CheckCheck, ClipboardList, Clock3, Filter, Plus, X, ImagePlus, ArrowUp, ArrowDown, Trash2, Info } from 'lucide-react';
-import { Badge, Button, Card, Checkbox, Input, NumberInput, PageHeader, SearchInput, SectionTabs, Select, Textarea } from '../components/ui';
+import { Badge, Button, Card, Checkbox, CheckboxRow, Input, NumberInput, PageHeader, SearchInput, SectionTabs, Select, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useAuth } from '../auth/AuthGate';
 import { approvalsApi, exportApprovalCsv, approvalImageUrl,type ApprovalImageInput,type ApprovalImage,
@@ -21,7 +21,7 @@ function showDate(value?: string | null) { return value ? new Date(value).toLoca
 function money(value: string | null) { return value === null ? '—' : '₾ ' + Number(value).toLocaleString(); }
 function message(error: unknown) { return error instanceof Error ? error.message : 'Operation failed'; }
 function emptyType(): ApprovalTypeInput {
-  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED', fields: [],
+  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED',manualTarget:null, fields: [],
     steps: [{ mode: 'ANY', targets: [] }] };
 }
 function Modal({ title, description, children, close, footer, wide = false }: {
@@ -166,12 +166,14 @@ function TypeForm({ initial, lookups, close, saved }: {
   const toast = useToast();
   const [data, setData] = useState<ApprovalTypeInput>(() => initial ?
     { code: initial.code, name: initial.name, description: initial.description, active: initial.active,
-      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType, fields: initial.fields, steps: initial.steps } : emptyType());
+      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType,manualTarget:initial.manualTarget, fields: initial.fields, steps: initial.steps } : emptyType());
   const [busy, setBusy] = useState(false);
   const choices = useMemo(() => [
     ...lookups.roles.map(r => ({ key: 'ROLE:' + r.id, title: 'Role · ' + r.name })),
     ...lookups.users.map(u => ({ key: 'USER:' + u.id, title: 'User · ' + u.fullName + ' (' + u.id.slice(0, 6) + ')' }))
   ], [lookups]);
+  const manualChoices=[...lookups.manualRoles.map(r=>({kind:'ROLE' as const,id:r.id,title:'Role · '+r.name})),...lookups.manualUsers.map(u=>({kind:'USER' as const,id:u.id,title:'User · '+u.fullName+' ('+u.id.slice(0,6)+')'}))];
+  const manualChoice=manualChoices.find(c=>c.kind===data.manualTarget?.kind&&c.id===data.manualTarget?.id);
   const updateField = (index: number, changed: Partial<ApprovalField>) =>
     setData(old => ({ ...old, fields: old.fields.map((f, i) => i === index ? { ...f, ...changed } : f) }));
   const updateStep = (index: number, changed: Partial<ApprovalStep>) =>
@@ -190,6 +192,7 @@ function TypeForm({ initial, lookups, close, saved }: {
       toast.error('Enter a name and a valid unique uppercase code (minimum 2 characters).'); return;
     }
     if(!initial&&data.fulfillmentType==='UNCLASSIFIED'){toast.error('Choose a fulfillment type for the new workflow.');return;}
+    if(data.fulfillmentType==='MANUAL_FULFILLMENT'&&!manualChoice){toast.error('Choose an eligible manual fulfillment responsible person or role.');return;}
     if (data.steps.some(s => !s.targets.length) || !choices.length) {
       toast.error('Every level needs at least one valid reviewer or reviewer role.'); return;
     }
@@ -215,8 +218,8 @@ function TypeForm({ initial, lookups, close, saved }: {
         onChange={e => setData(old => ({ ...old, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') }))}/></FieldRow>
       <div className="ap-full"><FieldRow label="Description"><Textarea rows={2} value={data.description} maxLength={1000}
         onChange={e => setData(old => ({ ...old, description: e.target.value }))}/></FieldRow></div>
-      <div className="ap-full"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED'}))}/></FieldRow>
-      <p className="ap-live-notice ui-supporting-text">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p></div>
+      <div className="ap-full ui-form-stack"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED',manualTarget:null}))}/></FieldRow>
+      <p className="ap-live-notice ui-supporting-text">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p>{data.fulfillmentType==='MANUAL_FULFILLMENT'&&<><FieldRow label="Manual fulfillment responsible *"><Select label="Manual fulfillment responsible" value={manualChoice?.title??'Select responsible...'} options={['Select responsible...',...manualChoices.map(c=>c.title)]} onChange={v=>{const c=manualChoices.find(x=>x.title===v);setData(old=>({...old,manualTarget:c?{kind:c.kind,id:c.id}:null}));}}/></FieldRow><p className="ap-live-notice ui-supporting-text">Use this type only for work completed with a note and no mandatory attachment or quantity. Operational asset, stock, license and maintenance actions must use their own fulfillment type.</p></>}</div>
       <FieldRow label="Deadline (calendar days)"><NumberInput min={1} max={90} step={1} value={data.deadlineDays}
         onChange={e => setData(old => ({ ...old, deadlineDays: Number(e.target.value) }))}/></FieldRow>
       <label className="ap-live-option ap-live-toggle"><Checkbox checked={data.beneficiaryRequired}
@@ -278,12 +281,14 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
   const [busy, setBusy] = useState(false);
   const [resubmitOpen, setResubmitOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  async function action(kind: 'decision' | 'cancel') {
+  const [completionNote,setCompletionNote]=useState('');const [completionConfirmed,setCompletionConfirmed]=useState(false);
+  async function action(kind: 'decision' | 'cancel' | 'manual') {
     setBusy(true);
     try {
       if (kind === 'cancel') await approvalsApi.cancel(item.id);
+      else if(kind==='manual')await approvalsApi.completeManual(item.id,completionNote.trim(),completionConfirmed);
       else await approvalsApi.decision(item.id, decision, comment);
-      toast.success(kind === 'cancel' ? 'Request cancelled.' : 'Review decision recorded.');
+      toast.success(kind === 'cancel' ? 'Request cancelled.' : kind==='manual'?'Manual fulfillment completed.':'Review decision recorded.');
       close(); await refresh();
     } catch (e) { toast.error(message(e)); }
     finally { setBusy(false); }
@@ -324,12 +329,14 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
         <Textarea rows={3} value={comment} maxLength={2000} onChange={e => setComment(e.target.value)}/></FieldRow>
       <Button variant="primary" disabled={busy || (decision !== 'APPROVED' && !comment.trim())} onClick={() => void action('decision')}>
         {busy ? 'Saving...' : 'Record decision'}</Button></div>}
+    {item.canCompleteManual&&<div className="ap-live-section"><h3>Manual fulfillment</h3><div className="ui-form-stack"><p className="ui-supporting-text">Record only work that has actually been completed. This does not perform or replace an operational module action.</p><FieldRow label="Completion note *"><Textarea aria-label="Completion note" rows={3} value={completionNote} maxLength={2000} onChange={e=>setCompletionNote(e.target.value)}/></FieldRow><CheckboxRow checked={completionConfirmed} onChange={e=>setCompletionConfirmed(e.target.checked)}>The requested manual work has been completed.</CheckboxRow><div><Button variant="primary" disabled={busy||!completionNote.trim()||!completionConfirmed} onClick={()=>void action('manual')}>{busy?'Saving...':'Complete fulfillment'}</Button></div></div></div>}
+    {item.manualCompletion&&<div className="ap-live-section"><h3>Fulfillment record</h3><div className="ap-live-summary"><div><span>Completed by</span><strong>{item.manualCompletion.actorName}</strong></div><div><span>Completed at</span><strong>{new Date(item.manualCompletion.completedAt).toLocaleString()}</strong></div></div><p className="ui-supporting-text">{item.manualCompletion.note}</p></div>}
     <div className="ap-live-section"><h3>Immutable event history</h3>{item.events.map(e =>
       <div key={e.id} className="ap-live-event"><strong>{nice(e.action)}</strong><span>{e.actor} · {new Date(e.at).toLocaleString()}</span>
         {e.comment && <p className="ui-supporting-text">{e.comment}</p>}</div>)}</div>
   </Modal>
   {resubmitOpen && <RequestForm previous={item} types={[{ id:item.typeId, code:item.typeCode, name:item.type,
-      description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,fulfillmentType:item.fulfillmentType,
+      description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,fulfillmentType:item.fulfillmentType,manualTarget:item.manualTarget,
       fields:item.fields,steps:item.steps,deadlineDays:3 }]}
       lookups={lookups}
       close={() => setResubmitOpen(false)} saved={async () => { close(); await refresh(); }}/>}
@@ -367,7 +374,7 @@ export default function ApprovalsLive({notificationTarget}:{notificationTarget?:
   useEffect(() => { void reload(); }, [reload]);
   useNotificationTarget(notificationTarget,!loading&&!!lookups,async(target,signal)=>{const result=await approvalsApi.details(target.entityId);if(!signal.aborted)setDetails(result.request);});
   const visible = useMemo(() => requests.filter(r => {
-    const withinTab = tab !== 'My requests / reviews' || r.requesterId === user.id || r.reviews.some(v => v.reviewerId === user.id);
+    const withinTab = tab !== 'My requests / reviews' || r.canCompleteManual || r.requesterId === user.id || r.reviews.some(v => v.reviewerId === user.id);
     const term = search.trim().toLowerCase();
     return withinTab && (!term || [r.code,r.title,r.requester,r.branch,r.type].some(v => v.toLowerCase().includes(term))) &&
       (status === 'All statuses' || r.status === status) && (typeFilter === 'All types' || r.type === typeFilter) && organizationFilter.matches(r.branchId);

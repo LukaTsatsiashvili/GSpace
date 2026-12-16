@@ -394,6 +394,8 @@ model ApprovalTypeVersion {
   deadlineDays Int               @default(3)
   beneficiaryRequired Boolean @default(false)
   fulfillmentType ApprovalFulfillmentType @default(UNCLASSIFIED)
+  manualTargetKind String?
+  manualTargetId String?
   requests     ApprovalRequest[]
   createdAt    DateTime          @default(now())
 
@@ -445,6 +447,8 @@ model ApprovalRequest {
   reviews      ApprovalReview[]
   images       ApprovalImage[]
   events       ApprovalEvent[]
+  manualCompletion ApprovalManualCompletion?
+  manualBeneficiaryDepartmentId String?
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
 
@@ -467,6 +471,16 @@ model ApprovalReview {
 
   @@unique([requestId, step, reviewerId])
   @@index([reviewerId, status])
+}
+
+// Immutable factual completion for explicitly configured note-only manual workflows.
+model ApprovalManualCompletion {
+  requestId String @id
+  request ApprovalRequest @relation(fields:[requestId], references:[id], onDelete:Restrict)
+  actorId String
+  actorName String
+  note String
+  completedAt DateTime @default(now())
 }
 
 model ApprovalEvent {
