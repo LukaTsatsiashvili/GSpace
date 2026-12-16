@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Box, Check, Clock3, Plus, RefreshCw, UsersRound, Activity } from 'lucide-react';
+import { Box, Check, RefreshCw, UsersRound, Activity } from 'lucide-react';
 import { Button, Card, Select } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useAuth } from '../auth/AuthGate';
-import NewResourceDialog from './NewResourceDialog';
-import { resourceApi, type ResourceStatus } from './resource-api';
+import type { ResourceStatus } from './resource-api';
 import './overview.css';
 
 const ranges=['Last 3 months','Last 6 months','Last 12 months'] as const;
@@ -12,14 +11,15 @@ const statuses:Record<string,ResourceStatus|undefined>={'All statuses':undefined
 const statusLabels:Record<ResourceStatus,string>={ASSIGNED:'Assigned',AVAILABLE:'Available',IN_MAINTENANCE:'In Maintenance',IN_TRANSFER:'In Transfer',RETIRED:'Retired'};
 type Point={month:string;value:number};
 type Overview={
-  counts:{total:number;assigned:number;available:number}|null;
+  counts:{total:number;assigned:number;available:number;active:number;retired:number;inTransfer:number;inMaintenance:number}|null;
   trend:Point[]|null;
   pending:{assignments:number|null;approvals:number|null;transfers:number|null;maintenance:number|null};
   activity:{id:string;createdAt:string;action:string;module:string}[]|null;
   assets:{id:string;assetCode:string;name:string;category:string;status:ResourceStatus;branch:string;department:string|null;assigned:string|null;updatedAt:string}[]|null;
+  custodyVisible:boolean;
   asOf:string;
 };
-type Catalog=Awaited<ReturnType<typeof resourceApi.catalog>>;
+const workloadLabels={assignments:'Assignment items needing action',approvals:'Active requests',transfers:'Open transfers',maintenance:'Open incidents'} as const;
 const num=(n:number|null|undefined)=>n==null?'—':n.toLocaleString();
 const dateTime=(s:string)=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tbilisi'}).format(new Date(s));
 const monthLabel=(s:string)=>new Intl.DateTimeFormat('en-US',{month:'short',year:'2-digit',timeZone:'UTC'}).format(new Date(s+'-01T00:00:00Z'));
@@ -48,12 +48,14 @@ export default function OverviewPage({navigate,firstName}:{navigate:(id:string)=
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [revision,setRevision]=useState(0);
-  const [catalog,setCatalog]=useState<Catalog|null>(null);
-  const [opening,setOpening]=useState(false);
-  const canCreate=user.role.permissions.includes('assets.create')&&user.role.permissions.includes('assets.view');
+  const permissions=user.role.permissions;
+  const canSeeAssets=permissions.includes('assets.view');
+  const canSeeActivity=permissions.includes('audit.view');
+  const canSeeCustody=permissions.includes('assignments.manage');
+  const canSeeWorkload=['assignments.manage','approvals.review','approvals.configure','transfers.manage','maintenance.manage'].some(p=>permissions.includes(p));
   useEffect(()=>{
     const controller=new AbortController();
-    setLoading(true);setError('');setData(null);
+    setLoading(true);setError('');
     const query=statuses[filter]?'?status='+encodeURIComponent(statuses[filter]!):'';
     void (async()=>{
       try{
@@ -62,49 +64,47 @@ export default function OverviewPage({navigate,firstName}:{navigate:(id:string)=
         const body=await response.json() as Overview;
         if(!controller.signal.aborted)setData(body);
       }catch(err){
-        if(!controller.signal.aborted){const message=err instanceof Error?err.message:'Unable to load Overview.';setError(message);toast.error(message);}
+        if(!controller.signal.aborted){setData(null);const message=err instanceof Error?err.message:'Unable to load Overview.';setError(message);toast.error(message);}
       }finally{if(!controller.signal.aborted)setLoading(false);}
     })();
     return ()=>controller.abort();
   },[filter,revision,toast,user.id]);
-  async function addResource(){
-    if(opening)return;
-    setOpening(true);
-    try{setCatalog(await resourceApi.catalog());}catch(err){toast.error(err instanceof Error?err.message:'Unable to load resource catalog.');}
-    finally{setOpening(false);}
-  }
+  useEffect(()=>{
+    const refresh=()=>{if(document.visibilityState==='visible')setRevision(n=>n+1);};
+    const timer=window.setInterval(refresh,60000);
+    document.addEventListener('visibilitychange',refresh);
+    return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[]);
   const now=new Date();
   const dateLabel=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'Asia/Tbilisi'}).format(now).toUpperCase();
   const hour=Number(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hour12:false,timeZone:'Asia/Tbilisi'}).format(now));
   const greeting=hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';
-  const pending=data?Object.values(data.pending).filter((n):n is number=>n!==null):[];
-  const pendingTotal=pending.length?pending.reduce((n,x)=>n+x,0):null;
-  const pendingDetail=data?Object.entries(data.pending).filter(([,n])=>n!==null).map(([key,n])=>key+' '+n).join(' · '):'';
+  const workload=(Object.keys(workloadLabels) as (keyof typeof workloadLabels)[]).filter(key=>key==='assignments'?permissions.includes('assignments.manage'):key==='approvals'?permissions.includes('approvals.review')||permissions.includes('approvals.configure'):key==='transfers'?permissions.includes('transfers.manage'):permissions.includes('maintenance.manage')).filter(key=>!data||data.pending[key]!==null);
   const period=range===ranges[0]?3:range===ranges[1]?6:12;
   return <div className="ov-page">
-    <div className="ov-welcome"><div><p className="ov-date">{dateLabel}</p><h1>{greeting}, {firstName} <span aria-hidden="true">👋</span></h1><p className="ov-subtitle">Here's what's happening with your company resources today.</p></div><div className="ov-header-actions"><Button icon={<RefreshCw size={15}/>} aria-label="Refresh Overview" title="Refresh Overview" disabled={loading} onClick={()=>setRevision(n=>n+1)}/>{canCreate&&<Button variant="primary" icon={<Plus size={16}/>} disabled={opening} onClick={()=>void addResource()}>Add Resource</Button>}</div></div>
+    <div className="ov-welcome"><div><p className="ov-date">{dateLabel}</p><h1>{greeting}, {firstName} <span aria-hidden="true">👋</span></h1><p className="ov-subtitle">Here's what's happening with your company resources today.</p></div><div className="ov-header-actions"><Button icon={<RefreshCw size={15}/>} aria-label="Refresh Overview" title="Refresh Overview" disabled={loading} onClick={()=>setRevision(n=>n+1)}/></div></div>
     {loading&&<p className="ov-table-empty" role="status">Loading Overview…</p>}
     {error&&<p className="ov-table-empty" role="alert">{error}</p>}
-    <div className="ov-kpi-grid">
+    {canSeeAssets&&(!data||data.counts)&&<div className="ov-kpi-grid">
       <Card className="ov-kpi"><div className="ov-kpi-top"><span>Total Assets</span><div className="ov-kpi-icon blue"><Box size={19}/></div></div><strong>{num(data?.counts?.total)}</strong><p>All registered resources</p></Card>
       <Card className="ov-kpi"><div className="ov-kpi-top"><span>Assigned Assets</span><div className="ov-kpi-icon mint"><UsersRound size={19}/></div></div><strong>{num(data?.counts?.assigned)}</strong><p>{data?.counts&&data.counts.total>0?Math.round(data.counts.assigned/data.counts.total*100)+'% of total assets':'Current assigned status'}</p></Card>
-      <Card className="ov-kpi"><div className="ov-kpi-top"><span>Pending Actions</span><div className="ov-kpi-icon amber"><Clock3 size={19}/></div></div><strong>{num(pendingTotal)}</strong><p title={pendingDetail}>{pendingDetail||'Open operational items'}</p></Card>
+      <Card className="ov-kpi"><div className="ov-kpi-top"><span>Active Assets</span><div className="ov-kpi-icon amber"><Box size={19}/></div></div><strong>{num(data?.counts?.active)}</strong><p className="ui-supporting-text">{data?.counts?num(data.counts.retired)+' retired':'Excludes retired resources'}</p></Card>
       <Card className="ov-kpi"><div className="ov-kpi-top"><span>Available Assets</span><div className="ov-kpi-icon purple"><Check size={19}/></div></div><strong>{num(data?.counts?.available)}</strong><p>Current available status</p></Card>
-    </div>
-    <div className="ov-main-grid">
-      <Card className="ov-feature-card"><div className="ov-card-head"><div><h2>Asset overview</h2><p>Monthly resource registrations across branches</p></div><Select label="Registration period" value={range} options={ranges} onChange={setRange}/></div>
+    </div>}
+    {canSeeWorkload&&workload.length>0&&<Card className="ov-assets-card"><div className="ov-card-head ov-assets-head"><div><h2>Operational workload</h2><p className="ui-supporting-text">Current open records by module. Different counting units are not added together.</p></div></div><div className="ov-workload-grid">{workload.map(key=><div className="ov-workload-item" key={key}><span>{workloadLabels[key]}</span><strong>{num(data?.pending[key])}</strong></div>)}</div></Card>}
+    {(canSeeAssets&&(!data||data.trend)||canSeeActivity&&(!data||data.activity))&&<div className="ov-main-grid" data-single={!(canSeeAssets&&(!data||data.trend)&&canSeeActivity&&(!data||data.activity))}>
+      {canSeeAssets&&(!data||data.trend)&&<Card className="ov-feature-card"><div className="ov-card-head"><div><h2>Asset overview</h2><p>Monthly resource registrations across branches</p></div><Select label="Registration period" value={range} options={ranges} onChange={setRange}/></div>
         {data?.trend?<AssetChart data={data.trend.slice(-period)}/>:<p className="ov-table-empty">{data?'Resource data is not permitted.':'No data loaded.'}</p>}
-      </Card>
-      <Card className="ov-feature-card"><div className="ov-card-head"><div><h2>Recent activity</h2><p>Latest successful operational audit events</p></div>{data?.activity&&<button className="ov-text-action" onClick={()=>navigate('audit')}>View all →</button>}</div><div className="ov-activity">
+      </Card>}
+      {canSeeActivity&&(!data||data.activity)&&<Card className="ov-feature-card"><div className="ov-card-head"><div><h2>Recent activity</h2><p>Latest successful operational audit events</p></div>{data?.activity&&<button className="ov-text-action" onClick={()=>navigate('audit')}>View all →</button>}</div><div className="ov-activity">
         {data?.activity?.map(item=><div className="ov-activity-row" key={item.id}><span className="ov-activity-icon"><Activity size={16}/></span><div className="ov-activity-copy"><strong>{item.action.replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase())}</strong><p>{item.module}</p></div><time dateTime={item.createdAt}>{dateTime(item.createdAt)}</time></div>)}
         {data&&(!data.activity||data.activity.length===0)&&<p className="ov-table-empty">{data.activity?'No activity recorded yet.':'Business audit access is required.'}</p>}
-      </div></Card>
-    </div>
-    <Card className="ov-assets-card"><div className="ov-card-head ov-assets-head"><div><h2>Recently updated assets</h2><p>Latest 8 matching resources across branches</p></div><div className="ov-table-actions"><Select label="Asset status" value={filter} options={Object.keys(statuses)} onChange={setFilter}/>{user.role.permissions.includes('assets.view')&&<button className="ov-text-action" onClick={()=>navigate('resources')}>View all →</button>}</div></div>
-      <div className="ov-table-scroll"><table className="ov-table"><thead><tr><th>ASSET</th><th>CATEGORY</th><th>LOCATION</th><th>ASSIGNED TO</th><th>STATUS</th></tr></thead><tbody>{data?.assets?.map(asset=><tr key={asset.id}><td><div className="ov-asset-name"><span className="ov-asset-icon"><Box size={18}/></span><div><strong>{asset.name}</strong><small>{asset.assetCode}</small></div></div></td><td>{asset.category}</td><td>{asset.branch}{asset.department?' / '+asset.department:''}</td><td>{asset.assigned??'—'}</td><td><span className={'ov-status '+asset.status.toLowerCase()}>{statusLabels[asset.status]}</span></td></tr>)}</tbody></table></div>
+      </div></Card>}
+    </div>}
+    {canSeeAssets&&(!data||data.assets)&&<Card className="ov-assets-card"><div className="ov-card-head ov-assets-head"><div><h2>Recently updated assets</h2><p>Latest 8 matching resources across branches</p></div><div className="ov-table-actions"><Select label="Asset status" value={filter} options={Object.keys(statuses)} onChange={v=>{setData(null);setFilter(v);}}/>{user.role.permissions.includes('assets.view')&&<button className="ov-text-action" onClick={()=>navigate('resources')}>View all →</button>}</div></div>
+      <div className="ov-table-scroll"><table className="ov-table"><thead><tr><th>ASSET</th><th>CATEGORY</th><th>LOCATION</th>{canSeeCustody&&(!data||data.custodyVisible)&&<th>ASSIGNED TO</th>}<th>STATUS</th></tr></thead><tbody>{data?.assets?.map(asset=><tr key={asset.id}><td><div className="ov-asset-name"><span className="ov-asset-icon"><Box size={18}/></span><div><strong>{asset.name}</strong><small>{asset.assetCode}</small></div></div></td><td>{asset.category}</td><td>{asset.branch}{asset.department?' / '+asset.department:''}</td>{canSeeCustody&&data?.custodyVisible&&<td>{asset.assigned??'—'}</td>}<td><span className={'ov-status '+asset.status.toLowerCase()}>{statusLabels[asset.status]}</span></td></tr>)}</tbody></table></div>
       {data&&(!data.assets||!data.assets.length)&&<p className="ov-table-empty">{data.assets?'No matching assets.':'Resource access is required.'}</p>}
-    </Card>
-    {data&&<p className="ov-sample-note ui-supporting-text">Updated {dateTime(data.asOf)} · Pending Actions counts open assignment items, approval requests, transfers and incidents from permitted modules.</p>}
-    {catalog&&canCreate&&<NewResourceDialog branches={catalog.branches} categories={catalog.categories} departments={catalog.departments??[]} close={()=>setCatalog(null)} saved={code=>{setCatalog(null);toast.success(code+' registered.');setRevision(n=>n+1);}}/>}
+    </Card>}
+    {data&&<p className="ov-sample-note ui-supporting-text">Updated {dateTime(data.asOf)} · Dashboard is read-only. Manage operations in their source modules.</p>}
   </div>;
 }

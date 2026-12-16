@@ -76,10 +76,12 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.ok(data.user.role.permissions.includes('users.manage'));
     const overview=await fetch(base+'/api/v1/overview',{headers:{cookie:both}});
     assert.equal(overview.status,200);
-    const dashboard=await overview.json() as {counts:{total:number;assigned:number;available:number};trend:{month:string;value:number}[];assets:{status:string}[];activity:unknown[]};
+    const dashboard=await overview.json() as {counts:{total:number;assigned:number;available:number;active:number;retired:number;inTransfer:number;inMaintenance:number};trend:{month:string;value:number}[];assets:{status:string}[];activity:unknown[]};
     assert.equal(dashboard.counts.total,await db.resource.count());
     assert.equal(dashboard.counts.assigned,await db.resource.count({where:{status:'ASSIGNED'}}));
     assert.equal(dashboard.counts.available,await db.resource.count({where:{status:'AVAILABLE'}}));
+    assert.equal(dashboard.counts.active,dashboard.counts.total-dashboard.counts.retired);
+    assert.equal(dashboard.counts.active,dashboard.counts.assigned+dashboard.counts.available+dashboard.counts.inTransfer+dashboard.counts.inMaintenance);
     assert.equal(dashboard.trend.length,12);
     assert.ok(dashboard.assets.length<=8);
     assert.ok(Array.isArray(dashboard.activity));
@@ -1605,6 +1607,25 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       return {role,cookie:csrfCookie+'; '+response.headers.get('set-cookie')?.split(';')[0]};
     };
     const auditCompany=await auditLogin('COMPANY_ADMIN');
+    const overviewGet=async(cookie:string)=>{
+      const response=await fetch(base+'/api/v1/overview',{headers:{cookie}});
+      assert.equal(response.status,200);
+      return await response.json() as {counts:unknown;activity:unknown[]|null;pending:{assignments:number|null;approvals:number|null};custodyVisible:boolean;assets:{assigned:string|null}[]|null};
+    };
+    const companyOverview=await overviewGet(auditCompany.cookie);
+    assert.ok(Array.isArray(companyOverview.activity));
+    const assignmentPermission=await db.permission.findUniqueOrThrow({where:{key:'assignments.manage'}});
+    const assetPermission=await db.permission.findUniqueOrThrow({where:{key:'assets.view'}});
+    await db.rolePermission.deleteMany({where:{roleId:auditCompany.role.id,permissionId:assignmentPermission.id}});
+    try{
+      const scopedOverview=await overviewGet(auditCompany.cookie);
+      assert.equal(scopedOverview.pending.assignments,null);
+      assert.equal(scopedOverview.custodyVisible,false);
+      assert.ok(scopedOverview.assets?.every(x=>x.assigned===null));
+      await db.rolePermission.deleteMany({where:{roleId:auditCompany.role.id,permissionId:assetPermission.id}});
+      try{const hidden=await overviewGet(auditCompany.cookie);assert.equal(hidden.counts,null);assert.equal(hidden.assets,null);}
+      finally{await db.rolePermission.create({data:{roleId:auditCompany.role.id,permissionId:assetPermission.id}});}
+    }finally{await db.rolePermission.create({data:{roleId:auditCompany.role.id,permissionId:assignmentPermission.id}});}
     const auditGet=(cookie:string,path:string)=>fetch(base+'/api/v1/audit'+path,{headers:{cookie}});
     const auditDownload=(cookie:string,category:string)=>fetch(base+'/api/v1/audit/export',{method:'POST',headers:{cookie,'content-type':'application/json','x-csrf-token':csrf.csrfToken},body:JSON.stringify({category,id:auditFixture.id})});
     assert.equal((await auditGet(auditCompany.cookie,'/events?category=business')).status,200);
