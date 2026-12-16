@@ -1090,7 +1090,7 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/types', both, {
       ...approvalConfig, steps: [{ mode: 'ANY', targets: [{ kind: 'USER', id: employee.id }] }]
     })).status, 400);
-    const approvedType = await approvalWrite('/types', both, {...approvalConfig,fulfillmentType:'RESOURCE_ASSIGNMENT'});
+    const approvedType = await approvalWrite('/types', both, {...approvalConfig,fulfillmentType:'RESOURCE_ASSIGNMENT',partialFulfillmentAllowed:true});
     assert.equal(approvedType.status, 201);
     const typeId = (await approvedType.json() as { id: string }).id;
     const lookups = await fetch(base + '/api/v1/approvals/lookups', { headers: { cookie: both } });
@@ -1121,11 +1121,20 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
       ...makeApproval, beneficiaryId: otherBranchEmployee.id
     })).status, 400);
     assert.equal((await approvalWrite('/', employeeCookies, makeApproval)).status, 401);
-    const createdApproval = await approvalWrite('/', managerCookies, makeApproval);
+    const requestCategory=await db.resourceCategory.findUniqueOrThrow({where:{name:'Laptop'}});
+    const requestItems=[{categoryId:requestCategory.id,quantity:3,specification:'Business laptop'}];
+    assert.equal((await approvalWrite('/',managerCookies,makeApproval)).status,400);
+    assert.equal((await approvalWrite('/',managerCookies,{...makeApproval,items:[{...requestItems[0],quantity:0}]})).status,400);
+    assert.equal((await approvalWrite('/',managerCookies,{...makeApproval,items:[{...requestItems[0],quantity:1.5}]})).status,400);
+    assert.equal((await approvalWrite('/',managerCookies,{...makeApproval,items:[{...requestItems[0],categoryId:employee.id}]})).status,400);
+    const availableBeforeRequest=await db.resource.count({where:{status:'AVAILABLE'}});
+    const createdApproval = await approvalWrite('/', managerCookies, {...makeApproval,items:requestItems});
     assert.equal(createdApproval.status, 201);
     const approvalCode = (await createdApproval.json() as { code: string }).code;
     const approval = await db.approvalRequest.findUniqueOrThrow({ where: { code: approvalCode } });
     assert.equal(approval.status, 'PENDING');
+    assert.equal(await db.resource.count({where:{status:'AVAILABLE'}}),availableBeforeRequest);
+    const savedItem=await db.approvalRequestItem.findFirstOrThrow({where:{requestId:approval.id}});assert.equal(savedItem.requestedQuantity,3);assert.equal(savedItem.categoryName,'Laptop');
     const initialDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
     assert.equal((await initialDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'AWAITING_APPROVAL');
     assert.equal(approval.beneficiaryId, employee.id);
@@ -1171,6 +1180,10 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     const approvedDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
     const fulfilledView=(await approvedDetail.json() as {request:{approvalStatus:string;fulfillmentStatus:string;fulfillmentType:string}}).request;
     assert.equal(fulfilledView.approvalStatus,'APPROVED');assert.equal(fulfilledView.fulfillmentStatus,'NOT_STARTED');assert.equal(fulfilledView.fulfillmentType,'RESOURCE_ASSIGNMENT');
+    assert.equal(await db.resource.count({where:{status:'AVAILABLE'}}),availableBeforeRequest);
+    const itemDetail=await fetch(base+'/api/v1/approvals/'+approval.id,{headers:{cookie:both}});
+    const structuredView=(await itemDetail.json() as {request:{items:{approvedQuantity:number;id:string}[];partialFulfillmentAllowed:boolean}}).request;
+    assert.equal(structuredView.items[0].approvedQuantity,3);assert.equal(structuredView.items[0].id,savedItem.id);assert.equal(structuredView.partialFulfillmentAllowed,true);
     assert.equal(await db.notification.count({where:{entityType:'approval',entityId:approval.id,activeKey:{not:null}}}),0);
     assert.ok(await db.notification.findFirst({where:{entityType:'approval',entityId:approval.id,title:'Request approved'}}));
     assert.equal((await approvalWrite('/' + approval.id + '/decision', both,
@@ -1178,6 +1191,15 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     assert.equal((await approvalWrite('/' + approval.id + '/cancel', managerCookies, {})).status, 409);
     assert.ok((await db.approvalEvent.count({ where: { requestId: approval.id } })) >= 4);
     // A separate image-based type keeps existing immutable versions unchanged.
+    const revisedResponse=await approvalWrite('/',managerCookies,{...makeApproval,items:requestItems});assert.equal(revisedResponse.status,201);
+    const revisedCode=(await revisedResponse.json() as {code:string}).code;
+    const revisedRequest=await db.approvalRequest.findUniqueOrThrow({where:{code:revisedCode}});
+    assert.equal((await approvalWrite('/'+revisedRequest.id+'/decision',reviewerCookies,{decision:'CHANGES_REQUESTED',comment:'Revise quantity'})).status,200);
+    assert.equal((await approvalWrite('/'+revisedRequest.id+'/resubmit',managerCookies,{reason:'Updated required quantity',values:makeApproval.values,items:[{...requestItems[0],quantity:2}]})).status,200);
+    const revisions=await db.approvalRequestItem.findMany({where:{requestId:revisedRequest.id},orderBy:{revision:'asc'}});
+    assert.deepEqual(revisions.map(i=>[i.revision,i.requestedQuantity]),[[1,3],[2,2]]);
+    assert.equal((await db.approvalRequest.findUniqueOrThrow({where:{id:revisedRequest.id}})).itemRevision,2);
+    assert.equal((await approvalWrite('/'+approval.id+'/resubmit',managerCookies,{reason:'Attempt approved edit',values:makeApproval.values,items:requestItems})).status,409);
     const imageTypeResponse=await approvalWrite('/types',both,{...approvalConfig,code:'DAMAGE_IMAGE_TEST',name:'Damage image test',fields:[{key:'photos',label:'Damage photos',type:'image',required:true}]});
     assert.equal(imageTypeResponse.status,201);
     const imageTypeId=(await imageTypeResponse.json() as {id:string}).id;
