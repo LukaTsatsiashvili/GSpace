@@ -7,7 +7,7 @@ import { useToast } from '../components/toast';
 import { useAuth } from '../auth/AuthGate';
 import { approvalsApi, exportApprovalCsv, approvalImageUrl,type ApprovalImageInput,type ApprovalImage,
   type ApprovalField, type ApprovalLookups, type ApprovalRequestRecord, type ApprovalStep,
-  type FulfillmentType, type ApprovalSubmission, type ApprovalTypeInput, type ApprovalTypeRecord, type ApproverTarget } from './approvals-api';
+  type FulfillmentType, type RequestItemInput, type ApprovalSubmission, type ApprovalTypeInput, type ApprovalTypeRecord, type ApproverTarget } from './approvals-api';
 import './approvals.css';
 import './approvals-live.css';
 
@@ -21,7 +21,7 @@ function showDate(value?: string | null) { return value ? new Date(value).toLoca
 function money(value: string | null) { return value === null ? '—' : '₾ ' + Number(value).toLocaleString(); }
 function message(error: unknown) { return error instanceof Error ? error.message : 'Operation failed'; }
 function emptyType(): ApprovalTypeInput {
-  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED',manualTarget:null, fields: [],
+  return { code: '', name: '', description: '', active: true, deadlineDays: 3, beneficiaryRequired: false, fulfillmentType:'UNCLASSIFIED',manualTarget:null,structuredItemsRequired:false,partialFulfillmentAllowed:false, fields: [],
     steps: [{ mode: 'ANY', targets: [] }] };
 }
 function Modal({ title, description, children, close, footer, wide = false }: {
@@ -99,6 +99,9 @@ function RequestForm({ types, lookups, close, saved, previous }: {
   const [busy, setBusy] = useState(false);
   const [images,setImages]=useState<ImageDraft[]>(()=>previous?existingImages(previous.id,previous.images??[]):[]);
   const [reading,setReading]=useState(false);
+  const [items,setItems]=useState<RequestItemInput[]>(()=>previous?.items.map(i=>({categoryId:i.categoryId,quantity:i.quantity,specification:i.specification}))??[]);
+  const structured=!!(previous?.structuredItemsRequired??type?.structuredItemsRequired);
+  const updateItem=(index:number,change:Partial<RequestItemInput>)=>setItems(old=>old.map((item,i)=>i===index?{...item,...change}:item));
   async function save() {
     if(reading||busy)return;
     const fields=previous?.fields??type?.fields??[];
@@ -107,13 +110,14 @@ function RequestForm({ types, lookups, close, saved, previous }: {
     if ((previous?.beneficiaryRequired ?? type.beneficiaryRequired) && !beneficiaryId) {
       toast.error('Select the employee who will receive the requested asset.'); return;
     }
+    if(structured&&(!items.length||items.some(i=>!lookups.requestCategories.some(c=>c.id===i.categoryId)||!Number.isInteger(i.quantity)||i.quantity<1||i.quantity>1000)||items.reduce((n,i)=>n+i.quantity,0)>1000)){toast.error('Add valid request items (active category, whole quantity, maximum 1,000 units total).');return;}
     setBusy(true);
     try {
-      if (previous) await approvalsApi.resubmit(previous.id, reason, values, beneficiaryId,images.map(i=>i.input));
+      if (previous) await approvalsApi.resubmit(previous.id, reason, values, beneficiaryId,images.map(i=>i.input),structured?items:undefined);
       else {
         const body: ApprovalSubmission = {
           typeId, branchId, beneficiaryId, title: title.trim(), reason: reason.trim(),
-          amount: amount.trim() === '' ? null : Number(amount), values,images:images.map(i=>i.input)
+          amount: amount.trim() === '' ? null : Number(amount), values,images:images.map(i=>i.input),items:structured?items:undefined
         };
         if (body.amount !== null && (!Number.isFinite(body.amount) || body.amount < 0)) throw Error('Enter a valid amount.');
         await approvalsApi.createRequest(body);
@@ -128,9 +132,9 @@ function RequestForm({ types, lookups, close, saved, previous }: {
     footer={<><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={busy || reading || !type} onClick={() => void save()}>{busy ? 'Saving...' : previous ? 'Resubmit request' : 'Submit request'}</Button></>}>
     <div className="ap-form-grid">
       <FieldRow label="Request type *"><Select label="Request type" value={type?.name ?? 'Choose type'} options={types.filter(t => t.active).map(t => t.name)}
-        onChange={value => { if(reading||busy||previous)return;const selected = types.find(t => t.name === value); setTypeId(selected?.id ?? ''); setValues({}); setImages([]); setBeneficiaryId(null); }}/></FieldRow>
+        onChange={value => { if(reading||busy||previous)return;const selected = types.find(t => t.name === value); setTypeId(selected?.id ?? ''); setValues({}); setImages([]);setItems([]); setBeneficiaryId(null); }}/></FieldRow>
       <FieldRow label="Branch *"><Select label="Branch" value={lookups.branches.find(b => b.id === branchId)?.name ?? 'Choose branch'}
-        options={lookups.branches.map(b => b.name)} onChange={value => { setBranchId(lookups.branches.find(b => b.name === value)?.id ?? ''); setBeneficiaryId(null); }}/></FieldRow>
+        options={lookups.branches.map(b => b.name)} onChange={value => { if(previous)return;setBranchId(lookups.branches.find(b => b.name === value)?.id ?? ''); setBeneficiaryId(null); }}/></FieldRow>
       <FieldRow label={'Requested for employee' + ((previous?.beneficiaryRequired ?? type?.beneficiaryRequired) ? ' *' : ' (optional)')}>
         <Select label="Requested for employee" value={employees.find(person => person.id === beneficiaryId)?.fullName ?? 'No employee selected'}
           options={['No employee selected', ...employees.map(person => person.fullName + ' (' + person.id.slice(0, 6) + ')')]}
@@ -140,6 +144,7 @@ function RequestForm({ types, lookups, close, saved, previous }: {
         onChange={e => setAmount(e.target.value)}/></FieldRow>
       <div className="ap-full"><FieldRow label="Business justification *"><Textarea rows={3} value={reason} onChange={e => setReason(e.target.value)}/></FieldRow></div>
     </div>
+    {structured&&<div className="ap-live-section"><div className="ap-live-section-heading"><h3>Requested items</h3><Button disabled={busy||items.length>=20||!lookups.requestCategories.length} onClick={()=>setItems(old=>[...old,{categoryId:'',quantity:1,specification:''}])}>Add item</Button></div><p className="ui-supporting-text">Select an asset category, whole quantity and any required specifications. Submitting or approving does not reserve assets.</p>{!items.length&&<p className="ui-supporting-text">Add at least one requested item.</p>}{items.map((item,index)=><div className="ap-live-config-row" key={index}><div className="ap-form-grid"><FieldRow label="Category *"><Select label={'Category '+(index+1)} value={lookups.requestCategories.find(c=>c.id===item.categoryId)?.name??'Select category...'} options={['Select category...',...lookups.requestCategories.map(c=>c.name)]} onChange={v=>updateItem(index,{categoryId:lookups.requestCategories.find(c=>c.name===v)?.id??''})}/></FieldRow><FieldRow label="Quantity *"><NumberInput aria-label={'Quantity '+(index+1)} value={Number.isNaN(item.quantity)?'':item.quantity} min={1} max={1000} step={1} onChange={e=>updateItem(index,{quantity:e.target.value===''?NaN:Number(e.target.value)})}/></FieldRow><div className="ap-full"><FieldRow label="Specification (optional)"><Textarea aria-label={'Specification '+(index+1)} rows={2} maxLength={1000} value={item.specification} onChange={e=>updateItem(index,{specification:e.target.value})}/></FieldRow></div></div><div className="ap-live-row-actions"><span className="ui-supporting-text">Item {index+1}</span><Button disabled={busy} onClick={()=>setItems(old=>old.filter((_,i)=>i!==index))}>Remove</Button></div></div>)}</div>}
     {type && <><div className="ap-live-section"><h3>Configured form fields · v{previous?.version ?? type.version}</h3>
       {type.fields.length === 0 && <p className="ui-supporting-text">No additional fields in this request type.</p>}
       <div className="ap-form-grid">{(previous?.fields ?? type.fields).map(f => <div key={f.key} className={['multi_select','image'].includes(f.type) ? 'ap-full' : ''}>
@@ -166,7 +171,7 @@ function TypeForm({ initial, lookups, close, saved }: {
   const toast = useToast();
   const [data, setData] = useState<ApprovalTypeInput>(() => initial ?
     { code: initial.code, name: initial.name, description: initial.description, active: initial.active,
-      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType,manualTarget:initial.manualTarget, fields: initial.fields, steps: initial.steps } : emptyType());
+      deadlineDays: initial.deadlineDays, beneficiaryRequired: initial.beneficiaryRequired, fulfillmentType:initial.fulfillmentType,manualTarget:initial.manualTarget,structuredItemsRequired:initial.structuredItemsRequired,partialFulfillmentAllowed:initial.partialFulfillmentAllowed, fields: initial.fields, steps: initial.steps } : emptyType());
   const [busy, setBusy] = useState(false);
   const choices = useMemo(() => [
     ...lookups.roles.map(r => ({ key: 'ROLE:' + r.id, title: 'Role · ' + r.name })),
@@ -198,7 +203,7 @@ function TypeForm({ initial, lookups, close, saved }: {
     }
     const invalidOptions=data.fields.find(f=>['select','multi_select'].includes(f.type)&&(!f.options?.length||f.options.some(o=>!o.trim())||new Set(f.options.map(o=>o.trim().toLowerCase())).size!==f.options.length));
     if(invalidOptions){toast.error('Add unique, non-empty options for '+invalidOptions.label+'.');return;}
-    const normalized={...data,fields:data.fields.map(f=>({...f,options:f.options?.map(o=>o.trim())}))};
+    const normalized={...data,beneficiaryRequired:data.fulfillmentType==='RESOURCE_ASSIGNMENT'||data.beneficiaryRequired,fields:data.fields.map(f=>({...f,options:f.options?.map(o=>o.trim())}))};
     setBusy(true);
     try {
       if (initial) await approvalsApi.updateType(initial.id, normalized);
@@ -218,11 +223,11 @@ function TypeForm({ initial, lookups, close, saved }: {
         onChange={e => setData(old => ({ ...old, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') }))}/></FieldRow>
       <div className="ap-full"><FieldRow label="Description"><Textarea rows={2} value={data.description} maxLength={1000}
         onChange={e => setData(old => ({ ...old, description: e.target.value }))}/></FieldRow></div>
-      <div className="ap-full ui-form-stack"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED',manualTarget:null}))}/></FieldRow>
-      <p className="ap-live-notice ui-supporting-text">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p>{data.fulfillmentType==='MANUAL_FULFILLMENT'&&<><FieldRow label="Manual fulfillment responsible *"><Select label="Manual fulfillment responsible" value={manualChoice?.title??'Select responsible...'} options={['Select responsible...',...manualChoices.map(c=>c.title)]} onChange={v=>{const c=manualChoices.find(x=>x.title===v);setData(old=>({...old,manualTarget:c?{kind:c.kind,id:c.id}:null}));}}/></FieldRow><p className="ap-live-notice ui-supporting-text">Use this type only for work completed with a note and no mandatory attachment or quantity. Operational asset, stock, license and maintenance actions must use their own fulfillment type.</p></>}</div>
+      <div className="ap-full ui-form-stack"><FieldRow label="Fulfillment type"><Select label="Fulfillment type" value={nice(data.fulfillmentType)} options={fulfillmentTypes.map(nice)} onChange={value=>setData(old=>({...old,fulfillmentType:fulfillmentTypes.find(t=>nice(t)===value)??'UNCLASSIFIED',manualTarget:null,structuredItemsRequired:value===nice('RESOURCE_ASSIGNMENT'),partialFulfillmentAllowed:false,beneficiaryRequired:value===nice('RESOURCE_ASSIGNMENT')||old.beneficiaryRequired}))}/></FieldRow>
+      <p className="ap-live-notice ui-supporting-text">Approval only completes at final approval. Other types require separate execution; execution controls will be integrated with their source modules. Unclassified legacy requests require review.</p>{data.fulfillmentType==='MANUAL_FULFILLMENT'&&<><FieldRow label="Manual fulfillment responsible *"><Select label="Manual fulfillment responsible" value={manualChoice?.title??'Select responsible...'} options={['Select responsible...',...manualChoices.map(c=>c.title)]} onChange={v=>{const c=manualChoices.find(x=>x.title===v);setData(old=>({...old,manualTarget:c?{kind:c.kind,id:c.id}:null}));}}/></FieldRow><p className="ap-live-notice ui-supporting-text">Use this type only for work completed with a note and no mandatory attachment or quantity. Operational asset, stock, license and maintenance actions must use their own fulfillment type.</p></>}{data.fulfillmentType==='RESOURCE_ASSIGNMENT'&&<><CheckboxRow checked={data.partialFulfillmentAllowed} onChange={e=>setData(old=>({...old,partialFulfillmentAllowed:e.target.checked}))}>Allow partial fulfillment</CheckboxRow><p className="ui-supporting-text">Asset categories and quantities are required, along with a requested-for employee. Partial fulfillment is saved in this version for future linked assignments.</p></>}</div>
       <FieldRow label="Deadline (calendar days)"><NumberInput min={1} max={90} step={1} value={data.deadlineDays}
         onChange={e => setData(old => ({ ...old, deadlineDays: Number(e.target.value) }))}/></FieldRow>
-      <label className="ap-live-option ap-live-toggle"><Checkbox checked={data.beneficiaryRequired}
+      <label className="ap-live-option ap-live-toggle"><Checkbox checked={data.fulfillmentType==='RESOURCE_ASSIGNMENT'||data.beneficiaryRequired} disabled={data.fulfillmentType==='RESOURCE_ASSIGNMENT'}
         onChange={e => setData(old => ({ ...old, beneficiaryRequired: e.target.checked }))}/>Require requested-for employee</label>
       <label className="ap-live-option ap-live-toggle"><Checkbox checked={data.active}
         onChange={e => setData(old => ({ ...old, active: e.target.checked }))}/> Active request type</label>
@@ -315,6 +320,8 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
     <div className="ap-live-section"><h3>Business justification</h3><p className="ui-supporting-text">{item.reason}</p>
       {item.fields.length > 0 && <div className="ap-live-summary">{item.fields.map(f => <div key={f.key}><span>{f.label}</span>
         {f.type==='image'?<div className="ap-image-grid">{(item.images??[]).filter(i=>i.fieldKey===f.key).map(i=><div className="ap-image-tile" key={i.id}><a href={approvalImageUrl(item.id,i.id)} target="_blank" rel="noopener noreferrer"><img src={approvalImageUrl(item.id,i.id)} alt={i.filename} loading="lazy"/></a><span>{i.filename}</span><a href={approvalImageUrl(item.id,i.id)+'?download=1'}>Download</a></div>)}{!(item.images??[]).some(i=>i.fieldKey===f.key)&&'—'}</div>:<strong>{Array.isArray(item.values[f.key]) ? (item.values[f.key] as string[]).join(', ') : item.values[f.key] || '—'}</strong>}</div>)}</div>}</div>
+    {item.structuredItemsRequired&&<div className="ap-live-section"><h3>Requested items · Revision {item.itemRevision}</h3><p className="ui-supporting-text">Partial fulfillment: {item.partialFulfillmentAllowed?'Allowed':'Not allowed'}. Linked assignment progress is not yet available.</p>{item.items.map(i=><div className="ap-live-config-row" key={i.id}><div className="ap-live-summary"><div><span>Category</span><strong>{i.categoryName}</strong></div><div><span>Requested quantity</span><strong>{i.quantity}</strong></div><div><span>Approved quantity (Q)</span><strong>{i.approvedQuantity??'—'}</strong></div></div>{i.specification&&<p className="ui-supporting-text">{i.specification}</p>}</div>)}{item.previousItemRevisions.length>0&&<details><summary>Previous item revisions</summary><div className="ui-form-stack">{item.previousItemRevisions.map(i=><div key={i.id} className="ap-live-event"><strong>Revision {i.revision} · {i.categoryName} × {i.quantity}</strong>{i.specification&&<p className="ui-supporting-text">{i.specification}</p>}</div>)}</div></details>}</div>}
+    {item.fulfillmentType==='RESOURCE_ASSIGNMENT'&&!item.structuredItemsRequired&&<p className="ap-live-notice ui-supporting-text">Legacy request without structured items. Review is required before linked fulfillment.</p>}
     <div className="ap-live-section"><h3>Approval levels and decisions</h3>{item.steps.map((s,index) =>
       <div key={index} className="ap-live-level"><strong>Level {index + 1} · {s.mode === 'ANY' ? 'Any one approves' : 'All approve'}</strong>
         {item.reviews.filter(r => r.step === index).map(r =>
@@ -336,7 +343,7 @@ function RequestDetails({ item, lookups, close, refresh }: { item: ApprovalReque
         {e.comment && <p className="ui-supporting-text">{e.comment}</p>}</div>)}</div>
   </Modal>
   {resubmitOpen && <RequestForm previous={item} types={[{ id:item.typeId, code:item.typeCode, name:item.type,
-      description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,fulfillmentType:item.fulfillmentType,manualTarget:item.manualTarget,
+      description:'',active:true,version:item.version,beneficiaryRequired:item.beneficiaryRequired,fulfillmentType:item.fulfillmentType,manualTarget:item.manualTarget,structuredItemsRequired:item.structuredItemsRequired,partialFulfillmentAllowed:item.partialFulfillmentAllowed,
       fields:item.fields,steps:item.steps,deadlineDays:3 }]}
       lookups={lookups}
       close={() => setResubmitOpen(false)} saved={async () => { close(); await refresh(); }}/>}

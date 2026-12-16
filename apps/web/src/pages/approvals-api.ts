@@ -6,9 +6,12 @@ export type ApprovalField = {
 };
 export type ApproverTarget = { kind: 'USER' | 'ROLE'; id: string };
 export type ApprovalStep = { mode: 'ANY' | 'ALL'; targets: ApproverTarget[] };
+export type RequestItemInput={categoryId:string;quantity:number;specification:string};
+export type RequestItem=RequestItemInput & {id:string;categoryName:string;approvedQuantity:number|null};
+export type PreviousRequestItem={id:string;revision:number;categoryName:string;quantity:number;specification:string};
 export type ApprovalTypeRecord = {
   id: string; code: string; name: string; description: string; active: boolean; version: number;
-  fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean; fulfillmentType:FulfillmentType; manualTarget:ApproverTarget|null;
+  fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean; fulfillmentType:FulfillmentType; manualTarget:ApproverTarget|null; structuredItemsRequired:boolean;partialFulfillmentAllowed:boolean;
 };
 export type ApprovalImage={id:string;fieldKey:string;filename:string;mimeType:string;byteSize:number};
 export type ApprovalImageInput={fieldKey:string;existingId:string}|{fieldKey:string;filename:string;mimeType:string;base64:string};
@@ -23,6 +26,7 @@ export type ApprovalRequestRecord = {
   requesterId: string; requester: string; branchId: string; branch: string;
   beneficiaryId: string | null; beneficiary: string | null; beneficiaryRequired: boolean;
   dueAt: string | null; createdAt: string; completedAt: string | null;
+  structuredItemsRequired:boolean;partialFulfillmentAllowed:boolean;itemRevision:number;items:RequestItem[];previousItemRevisions:PreviousRequestItem[];
   canCancel: boolean; canResubmit: boolean; canReview: boolean; canCompleteManual:boolean;
   manualTarget:ApproverTarget|null; manualCompletion:{actorName:string;note:string;completedAt:string}|null;
   reviews: { id: string; step: number; reviewerId: string; reviewer: string;
@@ -35,13 +39,14 @@ export type ApprovalLookups = {
   users: { id: string; fullName: string }[];
   roles: { id: string; name: string }[];
   employees: { id: string; fullName: string; branchId: string }[];
+  requestCategories:{id:string;name:string}[];
   manualUsers:{id:string;fullName:string}[];manualRoles:{id:string;name:string}[];
   canConfigure: boolean; canExport: boolean;
 };
 export type ApprovalTypeInput = Omit<ApprovalTypeRecord, 'id' | 'version'>;
 export type ApprovalSubmission = {
   typeId: string; branchId: string; beneficiaryId: string | null; title: string; reason: string;
-  amount: number | null; values: Record<string, string | string[]>;images?:ApprovalImageInput[];
+  amount: number | null; values: Record<string, string | string[]>;images?:ApprovalImageInput[];items?:RequestItemInput[];
 };
 async function responseError(response: Response): Promise<never> {
   const body = await response.json().catch(() => ({})) as { error?: { message?: string } };
@@ -75,8 +80,8 @@ export const approvalsApi = {
     call<{ ok: true }>('/' + encodeURIComponent(id) + '/decision', 'POST', { decision, comment }),
   completeManual:(id:string,note:string,confirmed:boolean)=>call<{ok:true}>('/'+encodeURIComponent(id)+'/manual-completion','POST',{note,confirmed}),
   cancel: (id: string) => call<{ ok: true }>('/' + encodeURIComponent(id) + '/cancel', 'POST', {}),
-  resubmit: (id: string, reason: string, values: Record<string, string | string[]>, beneficiaryId: string | null,images?:ApprovalImageInput[]) =>
-    call<{ ok: true }>('/' + encodeURIComponent(id) + '/resubmit', 'POST', { reason, values, beneficiaryId,images })
+  resubmit: (id: string, reason: string, values: Record<string, string | string[]>, beneficiaryId: string | null,images?:ApprovalImageInput[],items?:RequestItemInput[]) =>
+    call<{ ok: true }>('/' + encodeURIComponent(id) + '/resubmit', 'POST', { reason, values, beneficiaryId,images,items })
 };
 export async function exportApprovalCsv(requestIds: string[]) {
   const tokenResponse = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });

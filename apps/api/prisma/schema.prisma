@@ -241,6 +241,7 @@ model ResourceCategory {
   name        String   @unique
   active      Boolean  @default(true)
   definitions Json     @default("[]")
+  requestItems ApprovalRequestItem[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -396,6 +397,8 @@ model ApprovalTypeVersion {
   fulfillmentType ApprovalFulfillmentType @default(UNCLASSIFIED)
   manualTargetKind String?
   manualTargetId String?
+  structuredItemsRequired Boolean @default(false)
+  partialFulfillmentAllowed Boolean @default(false)
   requests     ApprovalRequest[]
   createdAt    DateTime          @default(now())
 
@@ -449,6 +452,9 @@ model ApprovalRequest {
   events       ApprovalEvent[]
   manualCompletion ApprovalManualCompletion?
   manualBeneficiaryDepartmentId String?
+  assignmentBeneficiaryDepartmentId String?
+  itemRevision Int @default(1)
+  items ApprovalRequestItem[]
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
 
@@ -474,6 +480,23 @@ model ApprovalReview {
 }
 
 // Immutable factual completion for explicitly configured note-only manual workflows.
+model ApprovalRequestItem {
+  id String @id @default(uuid())
+  requestId String
+  request ApprovalRequest @relation(fields:[requestId],references:[id],onDelete:Restrict)
+  revision Int
+  position Int
+  categoryId String
+  category ResourceCategory @relation(fields:[categoryId],references:[id],onDelete:Restrict)
+  categoryName String
+  requestedQuantity Int
+  specification String @default("")
+  createdAt DateTime @default(now())
+
+  @@unique([requestId,revision,position])
+  @@index([categoryId])
+}
+
 model ApprovalManualCompletion {
   requestId String @id
   request ApprovalRequest @relation(fields:[requestId], references:[id], onDelete:Restrict)
