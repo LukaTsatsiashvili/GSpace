@@ -31,7 +31,7 @@ export function canOpenModule(id: string, permissions: string[], roleKey: string
     case 'overview': return roleKey === 'SYSTEM_ADMIN' || roleKey === 'COMPANY_ADMIN';
     case 'resources': return has('assets.view');
     case 'assignments': return has('assets.view', 'assignments.manage');
-    case 'approvals': return has('approvals.request', 'approvals.review', 'approvals.configure', 'audit.view');
+    case 'approvals': return has('approvals.request', 'approvals.review', 'approvals.configure', 'approvals.fulfill', 'audit.view');
     case 'transfers': return has('transfers.manage');
     case 'inventory': return has('inventory.manage');
     case 'licenses': return has('licenses.manage');

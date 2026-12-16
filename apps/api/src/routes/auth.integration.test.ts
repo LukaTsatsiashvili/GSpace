@@ -1242,6 +1242,31 @@ test('session login, CSRF, RBAC directory read and logout', { skip: !process.env
     for(const cookie of [reviewerCookies,reviewerCookies,both])assert.equal((await approvalWrite('/'+approvalOnly.id+'/decision',cookie,{decision:'APPROVED',comment:''})).status,200);
     const approvalOnlyDetail=await fetch(base+'/api/v1/approvals/'+approvalOnly.id,{headers:{cookie:both}});
     assert.equal((await approvalOnlyDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'COMPLETED');
+    // Explicit note-only manual completion: approval and execution are separate.
+    const manualConfig={...approvalConfig,code:'CI_MANUAL',name:'Manual work',beneficiaryRequired:false,fulfillmentType:'MANUAL_FULFILLMENT',steps:[{mode:'ANY',targets:[{kind:'USER',id:secondReviewer.id}]}]};
+    assert.equal((await approvalWrite('/types',both,manualConfig)).status,400);
+    assert.equal((await approvalWrite('/types',both,{...manualConfig,manualTarget:{kind:'USER',id:employee.id}})).status,400);
+    const manualType=await approvalWrite('/types',both,{...manualConfig,manualTarget:{kind:'USER',id:adminIdentity.id}});
+    assert.equal(manualType.status,201);
+    const manualTypeId=(await manualType.json() as {id:string}).id;
+    const manualResponse=await approvalWrite('/',managerCookies,{...makeApproval,typeId:manualTypeId,beneficiaryId:null});assert.equal(manualResponse.status,201);
+    const manualCode=(await manualResponse.json() as {code:string}).code;
+    const manualRequest=await db.approvalRequest.findUniqueOrThrow({where:{code:manualCode}});
+    const manualPath='/'+manualRequest.id+'/manual-completion';
+    const completionBody={note:'Manual business task completed and checked',confirmed:true};
+    assert.equal((await approvalWrite(manualPath,both,completionBody)).status,409);
+    assert.equal((await approvalWrite('/'+manualRequest.id+'/decision',reviewerCookies,{decision:'APPROVED',comment:''})).status,200);
+    assert.equal((await approvalWrite(manualPath,reviewerCookies,completionBody)).status,403);
+    assert.equal((await approvalWrite('/'+approval.id+'/manual-completion',both,completionBody)).status,403,'Operational fulfillment must not be bypassed');
+    assert.equal((await approvalWrite(manualPath,both,{...completionBody,confirmed:false})).status,400);
+    assert.equal((await approvalWrite(manualPath,both,{...completionBody,note:' '})).status,400);
+    const manualRace=await Promise.all([1,2].map(()=>approvalWrite(manualPath,both,completionBody)));
+    assert.deepEqual(manualRace.map(r=>r.status).sort(),[200,409]);
+    assert.equal(await db.approvalManualCompletion.count({where:{requestId:manualRequest.id}}),1);
+    assert.equal(await db.approvalEvent.count({where:{requestId:manualRequest.id,action:'MANUAL_COMPLETED'}}),1);
+    assert.equal((await db.approvalRequest.findUniqueOrThrow({where:{id:manualRequest.id}})).status,'APPROVED');
+    const manualDetail=await fetch(base+'/api/v1/approvals/'+manualRequest.id,{headers:{cookie:both}});
+    assert.equal((await manualDetail.json() as {request:{fulfillmentStatus:string}}).request.fulfillmentStatus,'COMPLETED');
     const exportedApprovals = await approvalWrite('/export/csv', both, {
       requestIds: [approval.id, secondRequest.id]
     });

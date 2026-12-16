@@ -8,7 +8,7 @@ export type ApproverTarget = { kind: 'USER' | 'ROLE'; id: string };
 export type ApprovalStep = { mode: 'ANY' | 'ALL'; targets: ApproverTarget[] };
 export type ApprovalTypeRecord = {
   id: string; code: string; name: string; description: string; active: boolean; version: number;
-  fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean; fulfillmentType:FulfillmentType;
+  fields: ApprovalField[]; steps: ApprovalStep[]; deadlineDays: number; beneficiaryRequired: boolean; fulfillmentType:FulfillmentType; manualTarget:ApproverTarget|null;
 };
 export type ApprovalImage={id:string;fieldKey:string;filename:string;mimeType:string;byteSize:number};
 export type ApprovalImageInput={fieldKey:string;existingId:string}|{fieldKey:string;filename:string;mimeType:string;base64:string};
@@ -23,7 +23,8 @@ export type ApprovalRequestRecord = {
   requesterId: string; requester: string; branchId: string; branch: string;
   beneficiaryId: string | null; beneficiary: string | null; beneficiaryRequired: boolean;
   dueAt: string | null; createdAt: string; completedAt: string | null;
-  canCancel: boolean; canResubmit: boolean; canReview: boolean;
+  canCancel: boolean; canResubmit: boolean; canReview: boolean; canCompleteManual:boolean;
+  manualTarget:ApproverTarget|null; manualCompletion:{actorName:string;note:string;completedAt:string}|null;
   reviews: { id: string; step: number; reviewerId: string; reviewer: string;
     status: string; comment: string; decidedAt: string | null }[];
   events: { id: string; action: string; actor: string; comment: string; at: string;
@@ -34,6 +35,7 @@ export type ApprovalLookups = {
   users: { id: string; fullName: string }[];
   roles: { id: string; name: string }[];
   employees: { id: string; fullName: string; branchId: string }[];
+  manualUsers:{id:string;fullName:string}[];manualRoles:{id:string;name:string}[];
   canConfigure: boolean; canExport: boolean;
 };
 export type ApprovalTypeInput = Omit<ApprovalTypeRecord, 'id' | 'version'>;
@@ -71,6 +73,7 @@ export const approvalsApi = {
   createRequest: (data: ApprovalSubmission) => call<{ code: string }>('/', 'POST', data),
   decision: (id: string, decision: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED', comment: string) =>
     call<{ ok: true }>('/' + encodeURIComponent(id) + '/decision', 'POST', { decision, comment }),
+  completeManual:(id:string,note:string,confirmed:boolean)=>call<{ok:true}>('/'+encodeURIComponent(id)+'/manual-completion','POST',{note,confirmed}),
   cancel: (id: string) => call<{ ok: true }>('/' + encodeURIComponent(id) + '/cancel', 'POST', {}),
   resubmit: (id: string, reason: string, values: Record<string, string | string[]>, beneficiaryId: string | null,images?:ApprovalImageInput[]) =>
     call<{ ok: true }>('/' + encodeURIComponent(id) + '/resubmit', 'POST', { reason, values, beneficiaryId,images })
